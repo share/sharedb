@@ -2,7 +2,7 @@ import {Readable} from 'stream';
 import util = require('./util');
 
 /** Stream of operations. Subscribe returns one of these */
-function OpStream() {
+function OpStream(this: OpStream) {
   Readable.call(this, {objectMode: true});
   this.id = null;
   this.open = true;
@@ -36,3 +36,8 @@ OpStream.prototype.destroy = function() {
 };
 
 export = OpStream;
+interface OpStream extends Readable {
+  id: number | null;
+  open: boolean;
+  pushData(data): void;
+}

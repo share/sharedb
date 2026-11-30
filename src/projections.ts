@@ -41,7 +41,7 @@ function projectOp(fields, op) {
 
 function projectEdit(fields, op) {
   // So, we know the op is a JSON op
-  var result = [];
+  var result: any[] = [];
 
   for (var i = 0; i < op.length; i++) {
     var c = op[i];

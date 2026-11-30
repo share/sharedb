@@ -1,3 +1,5 @@
+import type {LoggerFunction, LoggerOverrides} from '../sharedb';
+
 var SUPPORTED_METHODS = [
   'info',
   'warn',
@@ -5,9 +7,9 @@ var SUPPORTED_METHODS = [
 ];
 
 class Logger {
-  declare info;
-  declare warn;
-  declare error;
+  declare info: LoggerFunction;
+  declare warn: LoggerFunction;
+  declare error: LoggerFunction;
 
   constructor() {
     var defaultMethods = Object.create(null);
@@ -18,7 +20,7 @@ class Logger {
     this.setMethods(defaultMethods);
   }
 
-  setMethods(overrides) {
+  setMethods(overrides: LoggerOverrides): void {
     overrides = overrides || {};
     var logger = this;
 

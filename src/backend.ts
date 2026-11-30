@@ -15,20 +15,24 @@ import SubmitRequest = require('./submit-request');
 import ReadSnapshotsRequest = require('./read-snapshots-request');
 import util = require('./util');
 import logger = require('./logger');
+import type {Duplex} from 'stream';
+import type * as ShareDB from './sharedb';
+
+type Rejection = string | {code?: string | number; message: string};
 
 var ERROR_CODE = ShareDBError.CODES;
 
 class Backend {
-  db;
-  pubsub;
+  db!: Backend.DB;
+  pubsub!: Backend.PubSub;
 
   /** This contains any extra databases that can be queried */
-  extraDbs;
+  extraDbs!: {[extraDbName: string]: Backend.ExtraDB};
 
-  milestoneDb;
+  milestoneDb!: Backend.MilestoneDB;
 
   /** Map from projected collection -> {type, fields} */
-  projections;
+  readonly projections!: {readonly [name: string]: ShareDB.ReadonlyProjection};
 
   suppressPublish;
   maxSubmitRetries;
@@ -43,26 +47,26 @@ class Backend {
   agentsCount;
 
   remoteAgentsCount;
-  errorHandler;
+  errorHandler!: Backend.ErrorHandler;
 
-  declare static Agent;
-  declare static Backend;
-  declare static DB;
-  declare static Error;
-  declare static logger;
-  declare static MemoryDB;
-  declare static MemoryMilestoneDB;
-  declare static MemoryPubSub;
-  declare static MESSAGE_ACTIONS;
-  declare static MilestoneDB;
-  declare static ot;
-  declare static projections;
-  declare static PubSub;
-  declare static QueryEmitter;
-  declare static SubmitRequest;
-  declare static types;
+  declare static Agent: typeof Agent;
+  declare static Backend: typeof Backend;
+  declare static DB: typeof import('./db');
+  declare static Error: typeof ShareDBError;
+  declare static logger: ShareDB.Logger;
+  declare static MemoryDB: typeof MemoryDB;
+  declare static MemoryMilestoneDB: typeof import('./milestone-db/memory');
+  declare static MemoryPubSub: typeof MemoryPubSub;
+  declare static MESSAGE_ACTIONS: ShareDB.RequestActions;
+  declare static MilestoneDB: typeof import('./milestone-db');
+  declare static ot: typeof ot;
+  declare static projections: typeof projections;
+  declare static PubSub: typeof import('./pubsub');
+  declare static QueryEmitter: typeof QueryEmitter;
+  declare static SubmitRequest: typeof SubmitRequest;
+  declare static types: ShareDB.Types;
 
-  constructor(options) {
+  constructor(options?: Backend.ShareDBOptions) {
     if (!(this instanceof Backend)) return new Backend(options);
     emitter.EventEmitter.call(this);
 
@@ -100,7 +104,7 @@ class Backend {
       };
   }
 
-  declare MIDDLEWARE_ACTIONS;
+  declare MIDDLEWARE_ACTIONS: {[A in keyof Backend.middleware.ActionContextMap]: A};
 
   static {
     Backend.prototype.MIDDLEWARE_ACTIONS = {
@@ -137,7 +141,7 @@ class Backend {
     };
   }
 
-  declare SNAPSHOT_TYPES;
+  declare SNAPSHOT_TYPES: {[T in Backend.middleware.SnapshotType]: T};
 
   static {
     Backend.prototype.SNAPSHOT_TYPES = {
@@ -150,7 +154,7 @@ class Backend {
     };
   }
 
-  close(callback) {
+  close(callback?: ShareDB.BasicCallback): void {
     var wait = 4;
     var backend = this;
     function finish(err?) {
@@ -168,7 +172,7 @@ class Backend {
     finish();
   }
 
-  connect(connection, req, callback) {
+  connect(connection?: Connection | null, req?: any, callback?: (connection: Connection) => void): Connection {
     var socket = new StreamSocket();
     if (connection) {
       connection.bindToSocket(socket);
@@ -199,7 +203,7 @@ class Backend {
    *
    * (The agent is available through all middleware)
    */
-  listen(stream, req) {
+  listen(stream: Duplex, req?: any): Agent {
     var agent = new Agent(this, stream);
     this.trigger(this.MIDDLEWARE_ACTIONS.connect, agent, {stream: stream, req: req}, function(err) {
       if (err) return agent.close(err);
@@ -208,7 +212,7 @@ class Backend {
     return agent;
   }
 
-  addProjection(name, collection, fields) {
+  addProjection(name: string, collection: string, fields: ShareDB.ProjectionFields): void {
     if (this.projections[name]) {
       throw new Error('Projection ' + name + ' already exists');
     }
@@ -221,7 +225,7 @@ class Backend {
       }
     }
 
-    this.projections[name] = {
+    (this.projections as {[name: string]: ShareDB.ReadonlyProjection})[name] = {
       target: collection,
       fields: fields
     };
@@ -230,7 +234,10 @@ class Backend {
   /**
    * Add middleware to an action or array of actions
    */
-  use(action, fn) {
+  use<A extends keyof Backend.middleware.ActionContextMap>(
+    action: A | A[],
+    fn: (context: Backend.middleware.ActionContextMap[A], next: (err?: any) => void) => void
+  ): this {
     if (Array.isArray(action)) {
       for (var i = 0; i < action.length; i++) {
         this.use(action[i], fn);
@@ -273,7 +280,14 @@ class Backend {
    * {op:}, {create:} or {del:} field. It should probably contain a v: field (if
    * it doesn't, it defaults to the current version).
    */
-  submit(agent, index, id, op, options, originalCallback) {
+  submit(
+    agent: Agent,
+    index: string,
+    id: string,
+    op: ShareDB.CreateOp | ShareDB.DeleteOp | ShareDB.EditOp,
+    options: ShareDB.BackendSubmitOptions | null,
+    originalCallback: (error: Rejection | null | undefined, ops: any[], request: SubmitRequest) => void
+  ): void {
     var backend = this;
     var request = new SubmitRequest(this, agent, index, id, op, options);
 
@@ -398,12 +412,27 @@ class Backend {
     });
   }
 
-  getOps(agent, index, id, from, to, callback);
-  getOps(agent, index, id, from, to, options, callback);
   /**
    * Non inclusive - gets ops from [from, to). Ie, all relevant ops. If to is
    * not defined (null or undefined) then it returns all ops.
    */
+  getOps(
+    agent: Agent,
+    index: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    callback: (error: Rejection | null, ops: any[]) => any
+  ): void;
+  getOps(
+    agent: Agent,
+    index: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    options: Backend.GetOpsOptions | null,
+    callback: (error: Rejection | null, ops: any[]) => any
+  ): void;
   getOps(agent, index, id, from, to, options, callback?) {
     if (typeof options === 'function') {
       callback = options;
@@ -429,7 +458,22 @@ class Backend {
     });
   }
 
-  getOpsBulk(agent, index, fromMap, toMap, options, callback) {
+  getOpsBulk(
+    agent: Agent,
+    index: string,
+    fromMap: Record<string, number | null>,
+    toMap: Record<string, number | null> | null,
+    callback: (error: Rejection | null, opsMap: Record<string, any[]>) => any
+  ): void;
+  getOpsBulk(
+    agent: Agent,
+    index: string,
+    fromMap: Record<string, number | null>,
+    toMap: Record<string, number | null> | null,
+    options: Backend.GetOpsOptions | null,
+    callback: (error: Rejection | null, opsMap: Record<string, any[]>) => any
+  ): void;
+  getOpsBulk(agent, index, fromMap, toMap, options, callback?) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -453,8 +497,19 @@ class Backend {
     });
   }
 
-  fetch(agent, index, id, callback);
-  fetch(agent, index, id, options, callback);
+  fetch<T = unknown>(
+    agent: Agent,
+    index: string,
+    id: string,
+    callback: (error: Rejection | null, snapshot?: ShareDB.Snapshot<T>) => void
+  ): void;
+  fetch<T = unknown>(
+    agent: Agent,
+    index: string,
+    id: string,
+    options: ShareDB.BackendFetchOptions | null,
+    callback: (error: Rejection | null, snapshot?: ShareDB.Snapshot<T>) => void
+  ): void;
   fetch(agent, index, id, options, callback?) {
     if (typeof options === 'function') {
       callback = options;
@@ -551,7 +606,7 @@ class Backend {
   }
 
   /** Subscribe to the document from the specified version or null version */
-  subscribe(agent, index, id, version, options, callback) {
+  subscribe(agent, index, id, version, options, callback?) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -738,7 +793,7 @@ class Backend {
         return callback(new ShareDBError(ERROR_CODE.ERR_QUERY_CHANNEL_MISSING, 'Required minimum one query channel.'));
       }
 
-      var streams = [];
+      var streams: any[] = [];
 
       function destroyStreams() {
         streams.forEach(function(stream) {
@@ -1035,7 +1090,186 @@ class Backend {
 }
 
 export = Backend;
-interface Backend extends emitter.EventEmitter {}
+interface Backend extends emitter.EventEmitter {
+  on<E extends keyof Backend.BackendEventListenerMap>(event: E, listener: Backend.BackendEventListenerMap[E]): this;
+  on(eventName: string | symbol, listener: (...args: any[]) => void): this;
+  addListener<E extends keyof Backend.BackendEventListenerMap>(
+    event: E,
+    listener: Backend.BackendEventListenerMap[E]
+  ): this;
+  addListener(eventName: string | symbol, listener: (...args: any[]) => void): this;
+}
+
+namespace Backend {
+  export type Agent<TCustom = any> = import('./agent')<TCustom>;
+  export type DB = import('./db');
+  export type MemoryDB = import('./db/memory');
+  export type MilestoneDB = import('./milestone-db');
+  export type MemoryMilestoneDB = import('./milestone-db/memory');
+  export type PubSub = import('./pubsub');
+  export type MemoryPubSub = import('./pubsub/memory');
+  export type Connection = ShareDB.Connection;
+  export type Doc<T = any> = ShareDB.Doc<T>;
+  export type Query<T = any> = ShareDB.Query<T>;
+  export type Snapshot<T = any> = ShareDB.Snapshot<T>;
+  export type Error = ShareDB.Error;
+  export type Op = ShareDB.Op;
+  export type CreateOp = ShareDB.CreateOp;
+  export type DeleteOp = ShareDB.DeleteOp;
+  export type EditOp = ShareDB.EditOp;
+  export type AddNumOp = ShareDB.AddNumOp;
+  export type ListMoveOp = ShareDB.ListMoveOp;
+  export type ListInsertOp = ShareDB.ListInsertOp;
+  export type ListDeleteOp = ShareDB.ListDeleteOp;
+  export type ListReplaceOp = ShareDB.ListReplaceOp;
+  export type StringInsertOp = ShareDB.StringInsertOp;
+  export type StringDeleteOp = ShareDB.StringDeleteOp;
+  export type ObjectInsertOp = ShareDB.ObjectInsertOp;
+  export type ObjectDeleteOp = ShareDB.ObjectDeleteOp;
+  export type ObjectReplaceOp = ShareDB.ObjectReplaceOp;
+  export type SubtypeOp = ShareDB.SubtypeOp;
+  export type Path = ShareDB.Path;
+  export type ShareDBSourceOptions = ShareDB.ShareDBSourceOptions;
+  export type DBQueryMethod = ShareDB.DBQueryMethod;
+  export type DBQueryCallback = ShareDB.DBQueryCallback;
+  export type MilestoneDBEventMap = ShareDB.MilestoneDBEventMap;
+
+  export interface ShareDBOptions {
+    db?: any;
+    pubsub?: PubSub;
+    extraDbs?: {[extraDbName: string]: ExtraDB};
+    milestoneDb?: MilestoneDB;
+    suppressPublish?: boolean;
+    maxSubmitRetries?: number;
+    doNotForwardSendPresenceErrorsToClient?: boolean;
+    doNotCommitNoOps?: boolean;
+    errorHandler?: ErrorHandler;
+    presence?: boolean;
+  }
+
+  export interface ExtraDB {
+    query: DBQueryMethod;
+    close(callback?: ShareDB.BasicCallback): void;
+  }
+
+  export interface BackendEventListenerMap {
+    error: (err: globalThis.Error) => void;
+    send: (agent: Agent, response: ShareDB.ServerResponseSuccess | ShareDB.ServerResponseError) => void;
+    submitRequestEnd: (error: Rejection | null | undefined, request: SubmitRequest) => void;
+    timing: (type: string, time: number, request: any) => void;
+  }
+
+  export type ErrorHandler = (error: Rejection, context: ErrorHandlerContext) => void;
+  export interface ErrorHandlerContext {
+    agent?: Agent;
+  }
+
+  export interface GetOpsOptions {
+    opsOptions?: {
+      metadata?: boolean;
+    };
+  }
+
+  export namespace middleware {
+    export interface ActionContextMap {
+      afterWrite: SubmitContext;
+      apply: ApplyContext;
+      commit: CommitContext;
+      connect: ConnectContext;
+      op: OpContext;
+      query: QueryContext;
+      readSnapshots: ReadSnapshotsContext;
+      receive: ReceiveContext;
+      receivePresence: PresenceContext;
+      reply: ReplyContext;
+      retry: SubmitContext;
+      sendPresence: PresenceContext;
+      submit: SubmitContext;
+    }
+
+    export interface BaseContext {
+      action: keyof ActionContextMap;
+      agent: Agent;
+      backend: Backend;
+    }
+
+    export interface SubmitContext extends BaseContext {
+      index: string;
+      projection: ShareDB.ReadonlyProjection | undefined;
+      collection: string;
+      id: string;
+      op: CreateOp | DeleteOp | EditOp;
+      options: any;
+      start: number;
+      extra: {
+        source?: any;
+      };
+      custom: {[key: string]: any};
+      saveMilestoneSnapshot: boolean | null;
+      suppressPublish: boolean | null;
+      maxRetries: number | null;
+      retries: number;
+      snapshot: Snapshot | null;
+      ops: any[];
+      channels: string[] | null;
+    }
+
+    export interface ApplyContext extends SubmitContext {
+      $fixup(op: any): void;
+    }
+
+    export type CommitContext = SubmitContext;
+
+    export interface ConnectContext extends BaseContext {
+      stream: any;
+      req: any;
+    }
+
+    export interface OpContext extends BaseContext {
+      collection: string;
+      id: string;
+      op: any;
+    }
+
+    export interface PresenceContext extends BaseContext {
+      presence: ShareDB.PresenceMessage;
+      collection?: string;
+    }
+
+    export interface QueryContext extends BaseContext {
+      index: string;
+      collection: string;
+      projection: ShareDB.ReadonlyProjection | undefined;
+      fields: Readonly<ShareDB.ProjectionFields> | undefined;
+      /** @deprecated Use channels instead */
+      channel?: string;
+      channels: string[];
+      query: any;
+      options?: {[key: string]: any};
+      db: DB | null;
+      snapshotProjection: ShareDB.ReadonlyProjection | null;
+    }
+
+    export interface ReadSnapshotsContext extends BaseContext {
+      collection: string;
+      snapshots: Snapshot[];
+      snapshotType: SnapshotType;
+      rejectSnapshotRead(snapshot: Snapshot, error: globalThis.Error | string): void;
+      rejectSnapshotReadSilent(snapshot: Snapshot, errorMessage: string): void;
+    }
+
+    export interface ReceiveContext extends BaseContext {
+      data: {[key: string]: any};
+    }
+
+    export interface ReplyContext extends BaseContext {
+      request: ShareDB.ClientRequest;
+      reply: {[key: string]: any};
+    }
+
+    export type SnapshotType = 'current' | 'byVersion' | 'byTimestamp';
+  }
+}
 
 emitter.mixin(Backend);
 
@@ -1059,7 +1293,7 @@ function getExtraDb(backend, name) {
 }
 
 function pluckIds(snapshots) {
-  var ids = [];
+  var ids: string[] = [];
   for (var i = 0; i < snapshots.length; i++) {
     ids.push(snapshots[i].id);
   }

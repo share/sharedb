@@ -70,7 +70,7 @@ module.exports = defineConfig([
     },
     globalIgnores(["docs/", "lib/"]),
     {
-        files: ["src/**/*.ts"],
+        files: ["src/**/*.ts", "test/types/**/*.ts", "test/types/**/*.mts"],
 
         languageOptions: {
             parser: tseslint.parser,
@@ -89,6 +89,13 @@ module.exports = defineConfig([
             'no-this-before-super': 'off',
             'no-unused-vars': 'off',
             '@typescript-eslint/no-unused-vars': SHAREDB_RULES['no-unused-vars'],
+        },
+    },
+    {
+        files: ["test/types/**/*.ts", "test/types/**/*.mts"],
+
+        rules: {
+            '@typescript-eslint/no-unused-vars': 'off',
         },
     },
     {

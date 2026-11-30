@@ -7,6 +7,9 @@ import types = require('./types');
 import util = require('./util');
 import protocol = require('./protocol');
 import DocPresence = require('./client/presence/doc-presence');
+import type {Duplex} from 'stream';
+import type Backend = require('./backend');
+import type {JSONObject} from './sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
@@ -19,10 +22,10 @@ var ERROR_CODE = ShareDBError.CODES;
  * @param {Backend} backend
  * @param {Duplex} stream connection to a client
  */
-class Agent {
-  backend;
-  stream;
-  clientId;
+class Agent<TCustom = any> {
+  backend: Backend;
+  stream: Duplex & {isServer?: boolean};
+  clientId: string;
 
   /**
    * src is a client-configurable "id" which the client will set in its handshake,
@@ -30,9 +33,9 @@ class Agent {
    * Only legacy clients, or new clients connecting for the first time will use the
    * Agent-provided clientId.
    */
-  src;
+  src: string | null;
 
-  connectTime;
+  connectTime: number;
 
   /**
    * We need to track which documents are subscribed by the client. This is a
@@ -101,9 +104,9 @@ class Agent {
    * session state in memory. It is in memory only as long as the session is
    * active, and it is passed to each middleware call
    */
-  custom;
+  custom: TCustom;
 
-  protocol;
+  protocol: {major: number; minor: number};
 
   /**
    * The first message received over the connection. Stored to warn if messages
@@ -366,7 +369,7 @@ class Agent {
     return op.c !== target || op.d !== id;
   }
 
-  send(message) {
+  send(message: JSONObject): void {
     // Quietly drop replies if the stream was closed
     if (this.closed) return;
 
@@ -551,8 +554,12 @@ class Agent {
         case ACTIONS.op:
           // Normalize the properties submitted
           var op = createClientOp(request, this._src());
+<<<<<<< 4df91052065e297cea2cb06a3dc702d934879944
           if (!op) return callback(new ShareDBError(ERROR_CODE.ERR_MESSAGE_BADLY_FORMED, 'Invalid op message'));
           if (op.seq >= util.MAX_SAFE_INTEGER) {
+=======
+          if (op!.seq >= util.MAX_SAFE_INTEGER) {
+>>>>>>> a2b711b233ab757f156469be18cd8b065f5281e7
             return callback(new ShareDBError(
               ERROR_CODE.ERR_CONNECTION_SEQ_INTEGER_OVERFLOW,
               'Connection seq has exceeded the max safe integer, maybe from being open for too long'
@@ -800,7 +807,7 @@ class Agent {
         // Occasional 'Op already submitted' errors are expected to happen as
         // part of normal operation, since inflight ops need to be resent after
         // disconnect. In this case, ack the op so the client can proceed
-        if (err.code === ERROR_CODE.ERR_OP_ALREADY_SUBMITTED) return callback(null, ack);
+        if ((err as ShareDBError).code === ERROR_CODE.ERR_OP_ALREADY_SUBMITTED) return callback(null, ack);
         return callback(err);
       }
 
@@ -824,7 +831,7 @@ class Agent {
       protocol: protocol.major,
       protocolMinor: protocol.minor,
       id: this._src(),
-      type: types.defaultType.uri
+      type: types.defaultType.uri!
     };
   }
 
@@ -913,7 +920,7 @@ class Agent {
   }
 
   _olderPendingPresenceBroadcasts(presence) {
-    var olderBroadcasts = [];
+    var olderBroadcasts: any[] = [];
     var pendingBroadcasts = this._pendingPresenceBroadcasts;
     for (var i = 0; i < pendingBroadcasts.length; i++) {
       var broadcast = pendingBroadcasts[i];
@@ -1161,7 +1168,7 @@ function getQueryOptions(request) {
 }
 
 function getResultsData(results) {
-  var items = [];
+  var items: any[] = [];
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
     var item = getSnapshotData(result);

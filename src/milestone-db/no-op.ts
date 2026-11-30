@@ -19,7 +19,7 @@ class NoOpMilestoneDB extends MilestoneDB {
     util.nextTick(callback, null, snapshot);
   }
 
-  saveMilestoneSnapshot(collection, snapshot, callback) {
+  saveMilestoneSnapshot(collection, snapshot, callback?) {
     if (callback) return util.nextTick(callback, null);
     this.emit('save', collection, snapshot);
   }

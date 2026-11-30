@@ -1,19 +1,22 @@
 import emitter = require('../../emitter');
 import {ACTIONS} from '../../message-actions';
 import util = require('../../util');
+import type Connection = require('../connection');
+import type Presence = require('./presence');
+import type {Callback, LocalPresenceEventMap, TypedEmitter} from '../../sharedb';
 
 export = LocalPresence;
 
-class LocalPresence {
-  presence;
-  presenceId;
-  connection;
-  presenceVersion;
-  value;
+class LocalPresence<T = any> {
+  presence: Presence<T>;
+  presenceId: string;
+  connection: Connection;
+  presenceVersion: number;
+  value: T | null;
   _pendingMessages;
   _callbacksByPresenceVersion;
 
-  constructor(presence, presenceId) {
+  constructor(presence: Presence<T>, presenceId: string) {
     emitter.EventEmitter.call(this);
 
     if (!presenceId || typeof presenceId !== 'string') {
@@ -31,19 +34,19 @@ class LocalPresence {
     this._callbacksByPresenceVersion = Object.create(null);
   }
 
-  submit(value, callback) {
+  submit(value: T | null, callback?: Callback): void {
     this.value = value;
     this.send(callback);
   }
 
-  send(callback) {
+  send(callback?: Callback): void {
     var message = this._message();
     this._pendingMessages.push(message);
     this._callbacksByPresenceVersion[message.pv] = callback;
     this._sendPending();
   }
 
-  destroy(callback) {
+  destroy(callback?: Callback): void {
     var presence = this;
     this.submit(null, function(error) {
       if (error) return presence._callbackOrEmit(error, callback);
@@ -89,6 +92,7 @@ class LocalPresence {
   }
 }
 
-interface LocalPresence extends emitter.EventEmitter {}
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- merging requires the class's type parameters
+interface LocalPresence<T = any> extends TypedEmitter<LocalPresenceEventMap> {}
 
 emitter.mixin(LocalPresence);

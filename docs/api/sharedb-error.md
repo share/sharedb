@@ -12,11 +12,13 @@ parent: API
 
 Representation of an error, with a machine-parsable [code](#error-codes).
 
+Errors a client receives from the server are plain `Error`s with the `code` copied onto them, not `ShareDBError` instances, so check `code` rather than using `instanceof`.
+
 ## Properties
 
-### `code` -- string
+### `code` -- string \| number \| undefined
 
-> A machine-parsable [code](#error-codes) representing the type of error
+> A machine-parsable [code](#error-codes) representing the type of error. An error ShareDB didn't create keeps whatever `code` it had, so it may be a `number` from a database adapter, or `undefined` for a plain `Error`: one that middleware rejected a request with, or one thrown on the client by an OT type or an event listener
 
 ### `message` -- string
 

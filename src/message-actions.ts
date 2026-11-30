@@ -20,4 +20,4 @@ export const ACTIONS = {
   presenceSubscribe: 'ps',
   presenceUnsubscribe: 'pu',
   presenceRequest: 'pr'
-};
+} as const;
