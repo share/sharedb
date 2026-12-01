@@ -178,6 +178,16 @@ describe('Agent', function() {
     });
   });
 
+  it('replies with an error if handling a message throws synchronously', function(done) {
+    backend.use('submit', function() {
+      throw new Error('Bad dog!');
+    });
+    backend.connect().get('dogs', 'fido').create({}, function(error) {
+      expect(error).to.have.property('message', 'Bad dog!');
+      done();
+    });
+  });
+
   describe('handshake', function() {
     it('warns when messages are sent before the handshake', function(done) {
       var socket = new StreamSocket();
