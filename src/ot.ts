@@ -116,7 +116,7 @@ function applyOpEdit(snapshot, edit) {
 
   try {
     snapshot.data = type.apply(snapshot.data, edit);
-  } catch (err) {
+  } catch (err: any) {
     return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_APPLIED, err.message);
   }
 }
@@ -145,7 +145,7 @@ function checkJson0OpPaths(op) {
         }
       }
     }
-  } catch (error) {
+  } catch (error: any) {
     return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_APPLIED, error.message);
   }
 }
@@ -278,7 +278,7 @@ export function transformPresence(this: typeof import('./ot'), presence, op, isO
     presence.p = presence.p === null ?
       null :
       type.transformPresence(presence.p, op.op, isOwnOp);
-  } catch (error) {
+  } catch (error: any) {
     return new ShareDBError(ERROR_CODE.ERR_PRESENCE_TRANSFORM_FAILED, error.message || error);
   }
 

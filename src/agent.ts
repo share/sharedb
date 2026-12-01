@@ -913,7 +913,7 @@ class Agent {
   }
 
   _olderPendingPresenceBroadcasts(presence) {
-    var olderBroadcasts = [];
+    var olderBroadcasts: any[] = [];
     var pendingBroadcasts = this._pendingPresenceBroadcasts;
     for (var i = 0; i < pendingBroadcasts.length; i++) {
       var broadcast = pendingBroadcasts[i];
@@ -1161,7 +1161,7 @@ function getQueryOptions(request) {
 }
 
 function getResultsData(results) {
-  var items = [];
+  var items: any[] = [];
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
     var item = getSnapshotData(result);

@@ -135,7 +135,7 @@ class MemoryDB extends DB {
     if (typeof callback !== 'function') throw new Error('Callback required');
     util.nextTick(function() {
       var collectionDocs = db.docs[collection];
-      var snapshots = [];
+      var snapshots: any[] = [];
       for (var id in collectionDocs || {}) {
         var snapshot = db._getSnapshotSync(collection, id, includeMetadata);
         snapshots.push(snapshot);

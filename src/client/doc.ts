@@ -763,7 +763,7 @@ class Doc {
       if (this.type.normalize) {
         try {
           op.op = this.type.normalize(op.op);
-        } catch (error) {
+        } catch (error: any) {
           // Otherwise a type that throws on a badly formed op throws out of
           // submitOp() rather than calling back
           var normalizeError = error instanceof ShareDBError ? error : new ShareDBError(

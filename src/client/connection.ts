@@ -417,7 +417,7 @@ class Connection {
 
   _sendBulk(action, collection, values) {
     if (!values) return;
-    var ids = [];
+    var ids: string[] = [];
     var versions = Object.create(null);
     var versionsCount = 0;
     var versionId;

@@ -97,7 +97,7 @@ class DB {
     var fields = Object.create(null);
     this.query(collection, query, fields, options, function(err, snapshots, extra) {
       if (err) return callback(err);
-      var ids = [];
+      var ids: string[] = [];
       for (var i = 0; i < snapshots.length; i++) {
         ids.push(snapshots[i].id);
       }

@@ -84,7 +84,7 @@ class Query {
     if (this.results) {
       // Collect the version of all the documents in the current result set so we
       // don't need to be sent their snapshots again.
-      var results = [];
+      var results: any[] = [];
       for (var i = 0; i < this.results.length; i++) {
         var doc = this.results[i];
         results.push([doc.id, doc.version]);
@@ -159,7 +159,7 @@ class Query {
   }
 
   _ingestSnapshots(snapshots, finish?) {
-    var results = [];
+    var results: any[] = [];
     for (var i = 0; i < snapshots.length; i++) {
       var snapshot = snapshots[i];
       var doc = this.connection.get(snapshot.c || this.collection, snapshot.d);
@@ -198,7 +198,7 @@ class Query {
       switch (d.type) {
         case 'insert':
           var newDocs = d.values;
-          Array.prototype.splice.apply(this.results, [d.index, 0].concat(newDocs));
+          Array.prototype.splice.apply(this.results, [d.index, 0].concat(newDocs) as [number, number, ...any[]]);
           this.emit('insert', newDocs, d.index);
           break;
         case 'remove':
@@ -209,7 +209,7 @@ class Query {
         case 'move':
           var howMany = d.howMany || 1;
           var docs = this.results.splice(d.from, howMany);
-          Array.prototype.splice.apply(this.results, [d.to, 0].concat(docs));
+          Array.prototype.splice.apply(this.results, [d.to, 0].concat(docs) as [number, number, ...any[]]);
           this.emit('move', docs, d.from, d.to);
           break;
       }

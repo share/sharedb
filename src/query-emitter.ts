@@ -355,7 +355,7 @@ class QueryEmitter {
 export = QueryEmitter;
 
 function getInserted(diff) {
-  var inserted = [];
+  var inserted: any[] = [];
   for (var i = 0; i < diff.length; i++) {
     var item = diff[i];
     if (item instanceof arraydiff.InsertDiff) {
@@ -368,11 +368,11 @@ function getInserted(diff) {
 }
 
 function mapDiff(idsDiff, snapshotMap) {
-  var diff = [];
+  var diff: any[] = [];
   for (var i = 0; i < idsDiff.length; i++) {
     var item = idsDiff[i];
     if (item instanceof arraydiff.InsertDiff) {
-      var values = [];
+      var values: any[] = [];
       for (var j = 0; j < item.values.length; j++) {
         var id = item.values[j];
         values.push(snapshotMap[id]);

@@ -178,7 +178,7 @@ class Presence {
   }
 
   _resubscribe() {
-    var callbacks = [];
+    var callbacks: any[] = [];
     for (var seq in this._subscriptionCallbacksBySeq) {
       var callback = this._subscriptionCallback(seq);
       callbacks.push(callback);

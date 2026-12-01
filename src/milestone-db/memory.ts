@@ -37,7 +37,7 @@ class MemoryMilestoneDB extends MilestoneDB {
   }
 
   saveMilestoneSnapshot(collection, snapshot, callback) {
-    callback = callback || function(error) {
+    callback = callback || function(this: MemoryMilestoneDB, error) {
       if (error) return this.emit('error', error);
       this.emit('save', collection, snapshot);
     }.bind(this);

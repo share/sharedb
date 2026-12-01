@@ -10,12 +10,7 @@
     "strict": true,
     "forceConsistentCasingInFileNames": true,
     "ignoreDeprecations": "6.0",
-    "noImplicitAny": false,
-    "noImplicitThis": false,
-    "strictNullChecks": false,
-    "useUnknownInCatchVariables": false,
-    "strictBindCallApply": false,
-    "strictPropertyInitialization": false
+    "noImplicitAny": false
   },
   "include": [
     "src/**/*.ts"

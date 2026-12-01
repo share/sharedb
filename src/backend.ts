@@ -738,7 +738,7 @@ class Backend {
         return callback(new ShareDBError(ERROR_CODE.ERR_QUERY_CHANNEL_MISSING, 'Required minimum one query channel.'));
       }
 
-      var streams = [];
+      var streams: any[] = [];
 
       function destroyStreams() {
         streams.forEach(function(stream) {
@@ -1059,7 +1059,7 @@ function getExtraDb(backend, name) {
 }
 
 function pluckIds(snapshots) {
-  var ids = [];
+  var ids: string[] = [];
   for (var i = 0; i < snapshots.length; i++) {
     ids.push(snapshots[i].id);
   }

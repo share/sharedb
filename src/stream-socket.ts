@@ -57,7 +57,7 @@ class StreamSocket {
 
 export = StreamSocket;
 
-function ServerStream(socket) {
+function ServerStream(this: ServerStream, socket) {
   Duplex.call(this, {objectMode: true});
 
   this.socket = socket;
@@ -74,6 +74,10 @@ function ServerStream(socket) {
   });
 }
 util.inherits(ServerStream, Duplex);
+interface ServerStream extends Duplex {
+  socket: StreamSocket;
+  isServer: boolean;
+}
 
 ServerStream.prototype.isServer = true;
 

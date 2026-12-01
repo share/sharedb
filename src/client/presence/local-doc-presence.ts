@@ -42,7 +42,7 @@ class LocalDocPresence extends LocalPresence {
       // no-op
       if (value === null) return this._callbackOrEmit(null, callback);
 
-      var error = null;
+      var error: {code: string, message: string} | null = null;
       if (this._doc._isInHardRollback) {
         error = {
           code: ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
@@ -143,7 +143,7 @@ class LocalDocPresence extends LocalPresence {
   }
 
   _message() {
-    var message = LocalPresence.prototype._message.call(this);
+    var message: any = LocalPresence.prototype._message.call(this);
     message.c = this.collection,
     message.d = this.id,
     message.v = null;
