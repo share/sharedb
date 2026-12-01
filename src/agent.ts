@@ -551,13 +551,13 @@ class Agent {
         case ACTIONS.op:
           // Normalize the properties submitted
           var op = createClientOp(request, this._src());
+          if (!op) return callback(new ShareDBError(ERROR_CODE.ERR_MESSAGE_BADLY_FORMED, 'Invalid op message'));
           if (op.seq >= util.MAX_SAFE_INTEGER) {
             return callback(new ShareDBError(
               ERROR_CODE.ERR_CONNECTION_SEQ_INTEGER_OVERFLOW,
               'Connection seq has exceeded the max safe integer, maybe from being open for too long'
             ));
           }
-          if (!op) return callback(new ShareDBError(ERROR_CODE.ERR_MESSAGE_BADLY_FORMED, 'Invalid op message'));
           return this._submit(request.c, request.d, op, callback);
         case ACTIONS.snapshotFetch:
           return this._fetchSnapshot(request.c, request.d, request.v, callback);

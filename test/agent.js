@@ -123,6 +123,10 @@ describe('Agent', function() {
       });
     });
 
+    it('rejects an op without op, create, or del', function(done) {
+      expectRejected({a: ACTIONS.op, c: 'dogs', d: 'fido', v: 0, seq: 1}, 'Invalid op message', done);
+    });
+
     it('accepts a query unsubscribe without a collection', function(done) {
       connection.on('receive', function(request) {
         var reply = request.data;
