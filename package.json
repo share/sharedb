@@ -14,6 +14,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "chai": "^6.2.2",
     "eslint": "^10.1.0",
     "eslint-config-google": "^0.14.0",
@@ -41,6 +42,8 @@
     "pretest": "npm run build",
     "test": "mocha",
     "test-cover": "npm run build -- --sourceMap && nyc --temp-dir=coverage -r text -r lcov mocha",
+    "pretest-types": "npm run build",
+    "test-types": "tsc -p test/types",
     "lint": "eslint",
     "lint:fix": "eslint --fix"
   },
