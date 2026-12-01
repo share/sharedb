@@ -7,6 +7,7 @@ var errorHandler = require('../../util').errorHandler;
 var PresencePauser = require('./presence-pauser');
 var sinon = require('sinon');
 var ACTIONS = require('../../../lib/message-actions').ACTIONS;
+var ShareDBError = require('../../../lib/error');
 types.register(presenceTestType.type);
 
 describe('DocPresence', function() {
@@ -1361,6 +1362,7 @@ describe('DocPresence', function() {
       doc1.del.bind(doc1),
       function(next) {
         localPresence1.submit({index: 2}, function(error) {
+          expect(error).to.be.an.instanceOf(ShareDBError);
           expect(error.code).to.eql('ERR_DOC_DOES_NOT_EXIST');
           next();
         });
@@ -1429,6 +1431,7 @@ describe('DocPresence', function() {
     });
     doc1._hardRollback('some error');
     localPresence1.submit({index: 1}, function(error) {
+      expect(error).to.be.an.instanceOf(ShareDBError);
       expect(error.code).to.be.equal('ERR_DOC_IN_HARD_ROLLBACK');
       done();
     });
