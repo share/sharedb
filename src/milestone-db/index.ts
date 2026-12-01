@@ -1,6 +1,7 @@
 import emitter = require('../emitter');
 import ShareDBError = require('../error');
 import util = require('../util');
+import type {BasicCallback, MilestoneDBEventMap, Snapshot, TypedEmitter} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
@@ -10,13 +11,13 @@ class MilestoneDB {
   /** The interval at which milestone snapshots should be saved */
   interval;
 
-  constructor(options) {
+  constructor(options?) {
     emitter.EventEmitter.call(this);
 
     this.interval = options && options.interval;
   }
 
-  close(callback) {
+  close(callback?: BasicCallback): void {
     if (callback) util.nextTick(callback);
   }
 
@@ -29,7 +30,12 @@ class MilestoneDB {
    * @param {Function} callback - a callback to invoke once the snapshot has been fetched. Should have
    *   the signature (error, snapshot) => void;
    */
-  getMilestoneSnapshot(collection, id, version, callback) {
+  getMilestoneSnapshot(
+    collection: string,
+    id: string,
+    version: number | null,
+    callback?: (error: Error | null, snapshot?: Snapshot) => void
+  ): void {
     var error = new ShareDBError(
       ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
       'getMilestoneSnapshot MilestoneDB method unimplemented'
@@ -43,7 +49,7 @@ class MilestoneDB {
    * @param {Function} callback (optional) - a callback to invoke after the snapshot has been saved.
    *   Should have the signature (error) => void;
    */
-  saveMilestoneSnapshot(collection, snapshot, callback) {
+  saveMilestoneSnapshot(collection: string, snapshot: Snapshot, callback?: BasicCallback): void {
     var error = new ShareDBError(
       ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
       'saveMilestoneSnapshot MilestoneDB method unimplemented'
@@ -51,7 +57,12 @@ class MilestoneDB {
     this._callBackOrEmitError(error, callback);
   }
 
-  getMilestoneSnapshotAtOrBeforeTime(collection, id, timestamp, callback) {
+  getMilestoneSnapshotAtOrBeforeTime(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback?: (error: Error | null, snapshot?: Snapshot) => void
+  ): void {
     var error = new ShareDBError(
       ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
       'getMilestoneSnapshotAtOrBeforeTime MilestoneDB method unimplemented'
@@ -59,7 +70,12 @@ class MilestoneDB {
     this._callBackOrEmitError(error, callback);
   }
 
-  getMilestoneSnapshotAtOrAfterTime(collection, id, timestamp, callback) {
+  getMilestoneSnapshotAtOrAfterTime(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback?: (error: Error | null, snapshot?: Snapshot) => void
+  ): void {
     var error = new ShareDBError(
       ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
       'getMilestoneSnapshotAtOrAfterTime MilestoneDB method unimplemented'
@@ -81,6 +97,6 @@ class MilestoneDB {
   }
 }
 
-interface MilestoneDB extends emitter.EventEmitter {}
+interface MilestoneDB extends TypedEmitter<MilestoneDBEventMap> {}
 
 emitter.mixin(MilestoneDB);

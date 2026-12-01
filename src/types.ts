@@ -1,8 +1,9 @@
+import type {Type} from './sharedb';
 
-export const defaultType = require('ot-json0').type;
-export const map = Object.create(null);
+export const defaultType: Type = require('ot-json0').type;
+export const map: {[key: string]: Type} = Object.create(null);
 
-export function register(type) {
+export function register(type: Type): void {
   if (type.name) exports.map[type.name] = type;
   if (type.uri) exports.map[type.uri] = type;
 }

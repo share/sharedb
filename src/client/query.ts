@@ -1,6 +1,9 @@
 import emitter = require('../emitter');
 import {ACTIONS} from '../message-actions';
 import util = require('../util');
+import type Connection = require('./connection');
+import type Doc = require('./doc');
+import type {Callback, QueryEventMap, RequestQuery, TypedEmitter} from '../sharedb';
 
 // Queries are live requests to the database for particular sets of fields.
 //
@@ -8,32 +11,32 @@ import util = require('../util');
 // a set of conditions.
 export = Query;
 
-class Query {
+class Query<T = any> {
   /** 'qf' or 'qs' */
-  action;
+  action: 'qf' | 'qs';
 
-  connection;
-  id;
-  collection;
+  connection: Connection;
+  id: number;
+  collection: string;
 
   /** The query itself. For mongo, this should look something like {"data.x":5} */
-  query;
+  query: RequestQuery;
 
   /**
    * A list of resulting documents. These are actual documents, complete with
    * data and all the rest. It is possible to pass in an initial results set,
    * so that a query can be serialized and then re-established
    */
-  results;
+  results: Array<Doc<T>>;
 
-  extra;
+  extra: any;
 
   /** Options to pass through with the query */
   options;
 
   callback;
-  ready;
-  sent;
+  ready: boolean;
+  sent: boolean;
 
   constructor(action, connection, id, collection, query, options, callback) {
     emitter.EventEmitter.call(this);
@@ -46,7 +49,7 @@ class Query {
 
     this.query = query;
 
-    this.results = null;
+    this.results = null as any;
     if (options && options.results) {
       this.results = options.results;
       delete options.results;
@@ -100,7 +103,7 @@ class Query {
    * Destroy the query object. Any subsequent messages for the query will be
    * ignored by the connection.
    */
-  destroy(callback) {
+  destroy(callback?: Callback): void {
     if (this.connection.canSend && this.action === ACTIONS.querySubscribe) {
       this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id});
     }
@@ -224,6 +227,6 @@ class Query {
   }
 }
 
-interface Query extends emitter.EventEmitter {}
+interface Query<T = any> extends TypedEmitter<QueryEventMap<T>> {}
 
 emitter.mixin(Query);

@@ -20,6 +20,8 @@ npm install --save sharedb
 
 If your server and client have separate dependencies, ShareDB should be added as a dependency to **both** packages.
 
+ShareDB ships its own TypeScript declarations from v9.0.0, so you don't need `@types/sharedb`.
+
 <!-- TODO: Link to types -->
 You may also wish to install other [OT types]({{ site.baseurl }}{% link types/index.md %}).
 

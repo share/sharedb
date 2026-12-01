@@ -7,6 +7,16 @@ import util = require('../util');
 var clone = util.clone;
 import deepEqual = require('fast-deep-equal');
 import {ACTIONS} from '../message-actions';
+import type Connection = require('./connection');
+import type {
+  Callback,
+  DocEventMap,
+  IngestibleSnapshot,
+  ShareDBSourceOptions,
+  Type,
+  TypedEmitter,
+  VersionNumber
+} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
@@ -53,16 +63,16 @@ export = Doc;
  *   argument
  * - `load ()` Fired when a new snapshot is ingested from a fetch, subscribe, or query
  */
-class Doc {
-  connection;
-  collection;
-  id;
-  version;
+class Doc<T = any> {
+  connection: Connection;
+  collection: string;
+  id: string;
+  version: VersionNumber | null;
 
   /** The OT type of this document. An uncreated document has type `null` */
-  type;
+  type: Type | null;
 
-  data;
+  data: T;
 
   /** Array of callbacks or nulls as placeholders */
   inflightFetch;
@@ -77,7 +87,7 @@ class Doc {
    * false on calls to unsubscribe and disconnect. Should never be true when
    * this.wantSubscribe is false
    */
-  subscribed;
+  subscribed: boolean;
 
   /** Whether to re-establish the subscription on reconnect */
   wantSubscribe;
@@ -116,21 +126,21 @@ class Doc {
    * the time of op submit, so it may be toggled on before submitting a
    * specifc op and toggled off afterward
    */
-  preventCompose;
+  preventCompose: boolean;
 
   /**
    * If set to true, the source will be submitted over the connection. This
    * will also have the side-effect of only composing ops whose sources are
    * equal
    */
-  submitSource;
+  submitSource: boolean;
 
   /**
    * Prevent own ops being submitted to the server. If subscribed, remote
    * ops are still received. Should be toggled through the pause() and
    * resume() methods to correctly flush on resume.
    */
-  paused;
+  paused: boolean;
 
   /**
    * Internal counter that gets incremented every time doc.data is updated.
@@ -138,7 +148,7 @@ class Doc {
    */
   _dataStateVersion;
 
-  constructor(connection, collection, id) {
+  constructor(connection: Connection, collection: string, id: string) {
     emitter.EventEmitter.call(this);
 
     this.connection = connection;
@@ -148,7 +158,7 @@ class Doc {
 
     this.version = null;
     this.type = null;
-    this.data = undefined;
+    this.data = undefined as T;
 
     this.inflightFetch = [];
     this.inflightSubscribe = null;
@@ -177,7 +187,7 @@ class Doc {
     this._dataStateVersion = 0;
   }
 
-  destroy(callback) {
+  destroy(callback?: Callback): void {
     this._wantsDestroy = true;
     var doc = this;
     doc.whenNothingPending(function() {
@@ -234,7 +244,8 @@ class Doc {
    * @param snapshot.type
    * @param callback
    */
-  ingestSnapshot(snapshot, callback) {
+  ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback?: Callback): void;
+  ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback?: Callback) {
     if (!snapshot) return callback && callback();
 
     if (typeof snapshot.v !== 'number') {
@@ -274,21 +285,21 @@ class Doc {
 
     // Ignore the snapshot if we are already at a newer version. Under no
     // circumstance should we ever set the current version backward
-    if (this.version > snapshot.v) return callback && callback();
+    if (this.version! > snapshot.v) return callback && callback();
 
     this.version = snapshot.v;
     var type = (snapshot.type === undefined) ? types.defaultType : snapshot.type;
     this._setType(type);
     this._setData(
-      (this.type && this.type.deserialize) ?
-        this.type.deserialize(snapshot.data) :
+      (this.type && (this.type as Type).deserialize) ?
+        (this.type as Type).deserialize!(snapshot.data) :
         snapshot.data
     );
     this.emit('load');
     callback && callback();
   }
 
-  whenNothingPending(callback) {
+  whenNothingPending(callback: () => void): void {
     var doc = this;
     util.nextTick(function() {
       if (doc.hasPending()) {
@@ -299,7 +310,7 @@ class Doc {
     });
   }
 
-  hasPending() {
+  hasPending(): boolean {
     return !!(
       this.inflightOp ||
       this.pendingOps.length ||
@@ -310,7 +321,7 @@ class Doc {
     );
   }
 
-  hasWritePending() {
+  hasWritePending(): boolean {
     return !!(this.inflightOp || this.pendingOps.length);
   }
 
@@ -480,7 +491,7 @@ class Doc {
   }
 
   /** Request the current document snapshot or ops that bring us up to date */
-  fetch(callback?) {
+  fetch(callback?: Callback): void {
     this._fetch({}, callback);
   }
 
@@ -495,7 +506,7 @@ class Doc {
   }
 
   /** Fetch the initial document and keep receiving updates */
-  subscribe(callback?) {
+  subscribe(callback?: Callback): void {
     var wantSubscribe = true;
     this._queueSubscribe(wantSubscribe, callback);
   }
@@ -504,7 +515,7 @@ class Doc {
    * Unsubscribe. The data will stay around in local memory, but we'll stop
    * receiving updates
    */
-  unsubscribe(callback) {
+  unsubscribe(callback?: Callback): void {
     var wantSubscribe = false;
     this._queueSubscribe(wantSubscribe, callback);
   }
@@ -560,7 +571,7 @@ class Doc {
    * Only one operation can be in-flight at a time. If an operation is already on
    * its way, or we're not currently connected, this method does nothing.
    */
-  flush() {
+  flush(): void {
     // Ignore if we can't send or we are already sending an op
     if (!this.connection.canSend || this.inflightOp) return;
 
@@ -619,7 +630,7 @@ class Doc {
         var stackLength = this.applyStack.length;
         for (var i = 0; i < op.op.length; i++) {
           var component = op.op[i];
-          var componentOp = {op: [component]};
+          var componentOp = {op: [component] as [any]};
           // Apply the individual op component
           this.emit('before op', componentOp.op, source, op.src);
           // Transform componentOp against any ops that have been submitted
@@ -655,14 +666,14 @@ class Doc {
 
     if (op.create) {
       this._setType(op.create.type);
-      if (this.type.deserialize) {
-        if (this.type.createDeserialized) {
-          this._setData(this.type.createDeserialized(op.create.data));
+      if (this.type!.deserialize) {
+        if (this.type!.createDeserialized) {
+          this._setData(this.type!.createDeserialized(op.create.data));
         } else {
-          this._setData(this.type.deserialize(this.type.create(op.create.data)));
+          this._setData(this.type!.deserialize(this.type!.create(op.create.data)));
         }
       } else {
-        this._setData(this.type.create(op.create.data));
+        this._setData(this.type!.create(op.create.data));
       }
       this.emit('create', source);
       return;
@@ -863,14 +874,14 @@ class Doc {
     // Compose an op into a create by applying it. This effectively makes the op
     // invisible, as if the document were created including the op originally
     if (last.create && 'op' in op) {
-      last.create.data = this.type.apply(last.create.data, op.op);
+      last.create.data = this.type!.apply(last.create.data, op.op);
       return last;
     }
 
     // Compose two ops into a single op if supported by the type. Types that
     // support compose must be able to compose any two ops together
-    if ('op' in last && 'op' in op && this.type.compose) {
-      last.op = this.type.compose(last.op, op.op);
+    if ('op' in last && 'op' in op && this.type!.compose) {
+      last.op = this.type!.compose(last.op, op.op);
       return last;
     }
   }
@@ -885,7 +896,9 @@ class Doc {
    *
    * @fires before op, op, after op
    */
-  submitOp(component, options, callback) {
+  submitOp(component: any, callback?: Callback): void;
+  submitOp(component: any, options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  submitOp(component, options?, callback?) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -906,7 +919,11 @@ class Doc {
    * @param options  {source: ...}
    * @param callback  called when operation submitted
    */
-  create(data, type, options, callback) {
+  create(): void;
+  create(data: T, callback?: Callback): void;
+  create(data: T, type?: string | null, callback?: Callback): void;
+  create(data: T, type?: string | null, options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  create(data?, type?, options?, callback?) {
     if (typeof type === 'function') {
       callback = type;
       options = null;
@@ -936,7 +953,9 @@ class Doc {
    * @param options  {source: ...}
    * @param callback  called when operation submitted
    */
-  del(options, callback) {
+  del(callback?: Callback): void;
+  del(options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  del(options?, callback?) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -951,22 +970,22 @@ class Doc {
   }
 
   /** Stops the document from sending any operations to the server. */
-  pause() {
+  pause(): void {
     this.paused = true;
   }
 
   /** Continue sending operations to the server */
-  resume() {
+  resume(): void {
     this.paused = false;
     this.flush();
   }
 
   /** Create a snapshot that can be serialized, deserialized, and passed into `Doc.ingestSnapshot`. */
-  toSnapshot() {
+  toSnapshot(): IngestibleSnapshot<T> {
     return {
-      v: this.version,
+      v: this.version!,
       data: clone(this.data),
-      type: this.type.uri
+      type: this.type!.uri!
     };
   }
 
@@ -1004,7 +1023,7 @@ class Doc {
     }
 
     // The op was committed successfully. Increment the version number
-    this.version++;
+    this.version!++;
 
     this._clearInflightOp();
   }
@@ -1137,7 +1156,7 @@ class Doc {
   }
 }
 
-interface Doc extends emitter.EventEmitter {}
+interface Doc<T = any> extends TypedEmitter<DocEventMap<T>> {}
 
 emitter.mixin(Doc);
 

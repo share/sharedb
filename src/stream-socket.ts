@@ -31,24 +31,21 @@ class StreamSocket {
   }
 
   declare onmessage;
+  declare onclose;
+  declare onerror;
+  declare onopen;
 
   static {
     StreamSocket.prototype.onmessage = util.doNothing;
   }
 
-  declare onclose;
-
   static {
     StreamSocket.prototype.onclose = util.doNothing;
   }
 
-  declare onerror;
-
   static {
     StreamSocket.prototype.onerror = util.doNothing;
   }
-
-  declare onopen;
 
   static {
     StreamSocket.prototype.onopen = util.doNothing;

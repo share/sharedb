@@ -1,11 +1,13 @@
 import LocalPresence = require('./local-presence');
 import ShareDBError = require('../../error');
 import util = require('../../util');
+import type DocPresence = require('./doc-presence');
 var ERROR_CODE = ShareDBError.CODES;
 
 export = LocalDocPresence;
 
 class LocalDocPresence extends LocalPresence {
+  declare presence: DocPresence;
   collection;
   id;
   _doc;
@@ -123,7 +125,7 @@ class LocalDocPresence extends LocalPresence {
 
     try {
       this.value = this._transformPresence(this.value, op, source);
-    } catch (error) {
+    } catch (error: any) {
       this.emit('error', error);
     }
   }

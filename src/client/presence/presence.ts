@@ -5,21 +5,23 @@ import util = require('../../util');
 import async = require('async');
 import hat = require('hat');
 import {ACTIONS} from '../../message-actions';
+import type Connection = require('../connection');
+import type {Callback, PresenceEventMap, TypedEmitter} from '../../sharedb';
 
 export = Presence;
 
-class Presence {
-  connection;
-  channel;
-  wantSubscribe;
-  subscribed;
-  remotePresences;
-  localPresences;
+class Presence<T = any> {
+  connection: Connection;
+  channel: string;
+  wantSubscribe: boolean;
+  subscribed: boolean;
+  remotePresences: Record<string, T>;
+  localPresences: Record<string, LocalPresence<T>>;
   _remotePresenceInstances;
   _subscriptionCallbacksBySeq;
   _wantsDestroy;
 
-  constructor(connection, channel) {
+  constructor(connection: Connection, channel: string) {
     emitter.EventEmitter.call(this);
 
     if (!channel || typeof channel !== 'string') {
@@ -39,25 +41,25 @@ class Presence {
     this._wantsDestroy = false;
   }
 
-  subscribe(callback) {
+  subscribe(callback?: Callback): void {
     this._sendSubscriptionAction(true, callback);
   }
 
-  unsubscribe(callback) {
+  unsubscribe(callback?: Callback): void {
     this._sendSubscriptionAction(false, callback);
   }
 
-  create(id) {
+  create(id?: string): LocalPresence<T> {
     if (this._wantsDestroy) {
       throw new Error('Presence is being destroyed');
     }
-    id = id || hat();
+    id = id || hat() as string;
     var localPresence = this._createLocalPresence(id);
     this.localPresences[id] = localPresence;
     return localPresence;
   }
 
-  destroy(callback) {
+  destroy(callback?: Callback): void {
     this._wantsDestroy = true;
     var presence = this;
     // Store these at the time of destruction: any LocalPresence on this
@@ -228,6 +230,6 @@ class Presence {
   }
 }
 
-interface Presence extends emitter.EventEmitter {}
+interface Presence<T = any> extends TypedEmitter<PresenceEventMap<T>> {}
 
 emitter.mixin(Presence);
