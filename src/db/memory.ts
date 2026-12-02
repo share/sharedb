@@ -182,7 +182,7 @@ class MemoryDB extends DB {
     }
   }
 
-  _getSnapshotSync(collection, id, includeMetadata) {
+  _getSnapshotSync(collection, id, includeMetadata?) {
     var collectionDocs = this.docs[collection];
     // We need to clone the snapshot, because ShareDB assumes each call to
     // getSnapshot returns a new object
