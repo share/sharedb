@@ -121,14 +121,22 @@ class Presence<T = any> {
   }
 
   _handleSubscribe(error, seq) {
-    if (this.wantSubscribe) this.subscribed = true;
     var callback = this._subscriptionCallback(seq);
+    if (error) {
+      this.wantSubscribe = false;
+      return this._callbackOrEmit(error, callback);
+    }
+    if (this.wantSubscribe) this.subscribed = true;
     this._callbackOrEmit(error, callback);
   }
 
   _handleUnsubscribe(error, seq) {
-    this.subscribed = false;
     var callback = this._subscriptionCallback(seq);
+    if (error) {
+      this.wantSubscribe = true;
+      return this._callbackOrEmit(error, callback);
+    }
+    this.subscribed = false;
     this._callbackOrEmit(error, callback);
   }
 
