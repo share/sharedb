@@ -44,7 +44,7 @@ class LocalDocPresence extends LocalPresence {
       // no-op
       if (value === null) return this._callbackOrEmit(null, callback);
 
-      var error: {code: string, message: string} | null = null;
+      var error: ShareDBError | null = null;
       if (this._doc._isInHardRollback) {
         error = new ShareDBError(
           ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
