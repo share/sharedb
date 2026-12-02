@@ -231,7 +231,7 @@ export function transform(type, op, appliedOp) {
  * @param options - options (currently for internal use only)
  * @return an error object if applicable
  */
-export function applyOps(snapshot, ops, options) {
+export function applyOps(snapshot, ops, options?) {
   options = options || {};
   for (var index = 0; index < ops.length; index++) {
     var op = ops[index];
@@ -255,7 +255,7 @@ export function applyOps(snapshot, ops, options) {
   }
 }
 
-export function transformPresence(this: typeof import('./ot'), presence, op, isOwnOp) {
+export function transformPresence(this: typeof import('./ot'), presence, op, isOwnOp?) {
   var opError = this.checkOp(op);
   if (opError) return opError;
 

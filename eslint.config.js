@@ -68,9 +68,9 @@ module.exports = defineConfig([
 
         rules: Object.assign({}, DISABLED_ES6_OPTIONS, SHAREDB_RULES),
     },
-    globalIgnores(["docs/", "lib/"]),
+    globalIgnores(["docs/", "lib/", "test/**/*.js", "test/**/*.mjs"]),
     {
-        files: ["src/**/*.ts", "test/types/**/*.ts", "test/types/**/*.mts"],
+        files: ["src/**/*.ts", "test/**/*.ts", "test/**/*.mts"],
 
         languageOptions: {
             parser: tseslint.parser,
@@ -99,15 +99,11 @@ module.exports = defineConfig([
         },
     },
     {
-        files: ["test/**/*.mjs"],
+        files: ["test/**/*.ts", "test/**/*.mts"],
 
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: "module",
-
-            parserOptions: {
-                allowReserved: false,
-            },
+        rules: {
+            // Mocha binds `this` in callbacks, and TypeScript checks it (noImplicitThis)
+            '@typescript-eslint/no-invalid-this': 'off',
         },
     },
     {
