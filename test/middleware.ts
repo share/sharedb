@@ -1,12 +1,12 @@
-var Backend = require('../lib/backend');
-var expect = require('chai').expect;
-var util = require('./util');
-var types = require('../lib/types');
+import Backend = require('../lib/backend');
+import { expect } from 'chai';
+import util = require('./util');
+import types = require('../lib/types');
 var errorHandler = util.errorHandler;
-var ShareDBError = require('../lib/error');
-var sinon = require('sinon');
-var crypto = require('crypto');
-var ACTIONS = require('../lib/message-actions').ACTIONS;
+import ShareDBError = require('../lib/error');
+import sinon = require('sinon');
+import crypto = require('crypto');
+import { ACTIONS } from '../lib/message-actions';
 
 var ERROR_CODE = ShareDBError.CODES;
 

@@ -1,5 +1,5 @@
-var MemoryMilestoneDB = require('./../lib/milestone-db/memory');
-var milestoneDbTests = require('./milestone-db');
+import MemoryMilestoneDB = require('./../lib/milestone-db/memory');
+import milestoneDbTests = require('./milestone-db');
 
 milestoneDbTests({
   create: function(options, callback) {

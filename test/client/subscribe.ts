@@ -1,7 +1,7 @@
-var expect = require('chai').expect;
-var async = require('async');
+import { expect } from 'chai';
+import async = require('async');
 
-module.exports = function() {
+export = function() {
   describe('client subscribe', function() {
     it('can call bulk without doing any actions', function() {
       var connection = this.backend.connect();

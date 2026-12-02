@@ -2,7 +2,7 @@
 //
 // - snapshot is an integer
 // - operation is an integer
-exports.type = {
+export const type = {
   name: 'number-type',
   uri: 'http://sharejs.org/types/number-type',
   create: create,

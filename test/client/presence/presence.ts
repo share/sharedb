@@ -1,10 +1,10 @@
-var Backend = require('../../../lib/backend');
-var logger = require('../../../lib/logger');
-var PresencePauser = require('./presence-pauser');
-var expect = require('chai').expect;
-var async = require('async');
-var errorHandler = require('../../util').errorHandler;
-var sinon = require('sinon');
+import Backend = require('../../../lib/backend');
+import logger = require('../../../lib/logger');
+import PresencePauser = require('./presence-pauser');
+import { expect } from 'chai';
+import async = require('async');
+import { errorHandler } from '../../util';
+import sinon = require('sinon');
 
 describe('Presence', function() {
   var backend;

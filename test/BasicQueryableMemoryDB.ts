@@ -1,51 +1,55 @@
-var MemoryDB = require('../lib/db/memory');
+import MemoryDB = require('../lib/db/memory');
 
-module.exports = BasicQueryableMemoryDB;
+export = BasicQueryableMemoryDB;
 
-// Extension of MemoryDB that supports query filters and sorts on simple
-// top-level properties, which is enough for the core ShareDB tests on
-// query subscription updating.
-function BasicQueryableMemoryDB(options) {
-  MemoryDB.call(this, options);
-}
-BasicQueryableMemoryDB.prototype = Object.create(MemoryDB.prototype);
-BasicQueryableMemoryDB.prototype.constructor = BasicQueryableMemoryDB;
+/**
+ * Extension of MemoryDB that supports query filters and sorts on simple
+ * top-level properties, which is enough for the core ShareDB tests on
+ * query subscription updating.
+ */
+class BasicQueryableMemoryDB extends MemoryDB {
+  constructor(options) {
+    super(options);
+  }
 
-BasicQueryableMemoryDB.prototype._querySync = function(snapshots, query) {
-  if (query.filter) {
-    snapshots = snapshots.filter(function(snapshot) {
-      return querySnapshot(snapshot, query);
+  _querySync(snapshots, query) {
+    if (query.filter) {
+      snapshots = snapshots.filter(function(snapshot) {
+        return querySnapshot(snapshot, query);
+      });
+    }
+
+    if (query.sort) {
+      if (!Array.isArray(query.sort)) {
+        throw new Error('query.sort must be an array');
+      }
+      if (query.sort.length) {
+        snapshots.sort(snapshotComparator(query.sort));
+      }
+    }
+
+    return {snapshots: snapshots};
+  }
+
+  queryPollDoc(collection, id, query, options, callback) {
+    var db = this;
+    process.nextTick(function() {
+      var snapshot = db._getSnapshotSync(collection, id);
+      try {
+        var matches = querySnapshot(snapshot, query);
+      } catch (err) {
+        return callback(err);
+      }
+      callback(null, matches);
     });
   }
 
-  if (query.sort) {
-    if (!Array.isArray(query.sort)) {
-      throw new Error('query.sort must be an array');
-    }
-    if (query.sort.length) {
-      snapshots.sort(snapshotComparator(query.sort));
-    }
+  canPollDoc(collection, query) {
+    return !query.sort;
   }
+}
 
-  return {snapshots: snapshots};
-};
-
-BasicQueryableMemoryDB.prototype.queryPollDoc = function(collection, id, query, options, callback) {
-  var db = this;
-  process.nextTick(function() {
-    var snapshot = db._getSnapshotSync(collection, id);
-    try {
-      var matches = querySnapshot(snapshot, query);
-    } catch (err) {
-      return callback(err);
-    }
-    callback(null, matches);
-  });
-};
-
-BasicQueryableMemoryDB.prototype.canPollDoc = function(collection, query) {
-  return !query.sort;
-};
+BasicQueryableMemoryDB.prototype.constructor = BasicQueryableMemoryDB;
 
 function querySnapshot(snapshot, query) {
   // Never match uncreated or deleted snapshots

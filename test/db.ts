@@ -1,15 +1,15 @@
-var async = require('async');
-var expect = require('chai').expect;
-var Backend = require('../lib/backend');
-var ot = require('../lib/ot');
-var querySubscribeTests = require('./client/query-subscribe');
-var queryTests = require('./client/query');
-var projectionsTests = require('./client/projections');
-var submitTests = require('./client/submit');
-var submitJson1Tests = require('./client/submit-json1');
-var subscribeTests = require('./client/subscribe');
+import async = require('async');
+import { expect } from 'chai';
+import Backend = require('../lib/backend');
+import ot = require('../lib/ot');
+import querySubscribeTests = require('./client/query-subscribe');
+import queryTests = require('./client/query');
+import projectionsTests = require('./client/projections');
+import submitTests = require('./client/submit');
+import submitJson1Tests = require('./client/submit-json1');
+import subscribeTests = require('./client/subscribe');
 
-module.exports = runDbTests;
+export = runDbTests;
 
 /**
  * Run the DB test suite. Useful for testing external DB adapters:

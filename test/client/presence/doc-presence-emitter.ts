@@ -1,6 +1,6 @@
-var Backend = require('../../../lib/backend');
-var errorHandler = require('../../util').errorHandler;
-var expect = require('chai').expect;
+import Backend = require('../../../lib/backend');
+import { errorHandler } from '../../util';
+import { expect } from 'chai';
 
 describe('DocPresenceEmitter', function() {
   var backend;

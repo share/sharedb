@@ -1,8 +1,8 @@
-var Backend = require('../lib/backend');
-var MemoryDB = require('../lib/db/memory');
-var expect = require('chai').expect;
-var sinon = require('sinon');
-var logger = require('../lib/logger');
+import Backend = require('../lib/backend');
+import MemoryDB = require('../lib/db/memory');
+import { expect } from 'chai';
+import sinon = require('sinon');
+import logger = require('../lib/logger');
 
 describe('Backend', function() {
   var backend;

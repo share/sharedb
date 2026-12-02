@@ -1,9 +1,9 @@
-var expect = require('chai').expect;
-var types = require('../../lib/types');
-var json1Type = require('ot-json1');
+import { expect } from 'chai';
+import types = require('../../lib/types');
+import json1Type = require('ot-json1');
 types.register(json1Type.type);
 
-module.exports = function() {
+export = function() {
   describe('with json1 and composition returns null', function() {
     var firstOp = json1Type.insertOp(['color'], 'gold');
     var secondOp = json1Type.removeOp(['color']);

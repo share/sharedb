@@ -1,6 +1,6 @@
-var Logger = require('../lib/logger/logger');
-var expect = require('chai').expect;
-var sinon = require('sinon');
+import Logger = require('../lib/logger/logger');
+import { expect } from 'chai';
+import sinon = require('sinon');
 
 describe('Logger', function() {
   describe('Stubbing console.warn', function() {

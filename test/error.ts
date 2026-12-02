@@ -1,5 +1,5 @@
-var ShareDBError = require('../lib/error');
-var expect = require('chai').expect;
+import ShareDBError = require('../lib/error');
+import { expect } from 'chai';
 
 describe('ShareDBError', function() {
   it('can be identified by instanceof', function() {

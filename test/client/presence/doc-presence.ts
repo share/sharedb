@@ -1,13 +1,13 @@
-var Backend = require('../../../lib/backend');
-var expect = require('chai').expect;
-var async = require('async');
-var types = require('../../../lib/types');
-var presenceTestType = require('./presence-test-type');
-var errorHandler = require('../../util').errorHandler;
-var PresencePauser = require('./presence-pauser');
-var sinon = require('sinon');
-var ACTIONS = require('../../../lib/message-actions').ACTIONS;
-var ShareDBError = require('../../../lib/error');
+import Backend = require('../../../lib/backend');
+import { expect } from 'chai';
+import async = require('async');
+import types = require('../../../lib/types');
+import presenceTestType = require('./presence-test-type');
+import { errorHandler } from '../../util';
+import PresencePauser = require('./presence-pauser');
+import sinon = require('sinon');
+import { ACTIONS } from '../../../lib/message-actions';
+import ShareDBError = require('../../../lib/error');
 types.register(presenceTestType.type);
 
 describe('DocPresence', function() {

@@ -1,27 +1,27 @@
-var sinon = require('sinon');
+import sinon = require('sinon');
 
-exports.sortById = function(docs) {
+export function sortById(docs) {
   return docs.slice().sort(function(a, b) {
     if (a.id > b.id) return 1;
     if (b.id > a.id) return -1;
     return 0;
   });
-};
+}
 
-exports.pluck = function(docs, key) {
+export function pluck(docs, key) {
   var values = [];
   for (var i = 0; i < docs.length; i++) {
     values.push(docs[i][key]);
   }
   return values;
-};
+}
 
 /**
  * @param {Parameters<typeof sinon.useFakeTimers>[0]} config
  * @see {@link sinon.useFakeTimers}
  * @see {@link https://github.com/sinonjs/fake-timers#clocksettickmodemode}
  */
-exports.useFakeTimers = function(config) {
+export function useFakeTimers(config) {
   if (config == null) {
     config = {};
   } else if (typeof config !== 'object') {
@@ -33,7 +33,7 @@ exports.useFakeTimers = function(config) {
   }
   var clock = sinon.useFakeTimers(config);
   return clock;
-};
+}
 
 // Wrap a done function to call back only after a specified number of calls.
 // For example, `var callbackAfter = callAfter(1, callback)` means that if
@@ -43,7 +43,7 @@ exports.useFakeTimers = function(config) {
 //
 // Return argument is a function with the property `calls`. This property
 // starts at zero and increments for each call.
-exports.callAfter = function(calls, callback) {
+export function callAfter(calls, callback) {
   if (typeof calls !== 'number') {
     throw new Error('Required `calls` argument must be a number');
   }
@@ -58,10 +58,10 @@ exports.callAfter = function(calls, callback) {
   };
   callbackAfter.called = 0;
   return callbackAfter;
-};
+}
 
-exports.errorHandler = function(callback) {
+export function errorHandler(callback) {
   return function(error) {
     if (error) callback(error);
   };
-};
+}

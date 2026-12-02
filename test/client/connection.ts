@@ -1,9 +1,9 @@
-var sinon = require('sinon');
-var expect = require('chai').expect;
-var Backend = require('../../lib/backend');
-var Connection = require('../../lib/client/connection');
-var LegacyConnection = require('sharedb-legacy/lib/client').Connection;
-var StreamSocket = require('../../lib/stream-socket');
+import sinon = require('sinon');
+import { expect } from 'chai';
+import Backend = require('../../lib/backend');
+import Connection = require('../../lib/client/connection');
+import { Connection as LegacyConnection } from 'sharedb-legacy/lib/client';
+import StreamSocket = require('../../lib/stream-socket');
 
 describe('client connection', function() {
   beforeEach(function() {

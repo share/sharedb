@@ -1,17 +1,17 @@
-var async = require('async');
-var expect = require('chai').expect;
-var sinon = require('sinon');
-var types = require('../../lib/types');
-var deserializedType = require('./deserialized-type');
-var numberType = require('./number-type');
-var errorHandler = require('../util').errorHandler;
-var richText = require('rich-text');
+import async = require('async');
+import { expect } from 'chai';
+import sinon = require('sinon');
+import types = require('../../lib/types');
+import deserializedType = require('./deserialized-type');
+import numberType = require('./number-type');
+import { errorHandler } from '../util';
+import richText = require('rich-text');
 types.register(deserializedType.type);
 types.register(deserializedType.type2);
 types.register(numberType.type);
 types.register(richText.type);
 
-module.exports = function() {
+export = function() {
   describe('client submit', function() {
     var id;
     var idCount = 0;

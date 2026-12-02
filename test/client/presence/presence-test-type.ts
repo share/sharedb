@@ -1,4 +1,4 @@
-exports.type = {
+export const type = {
   name: 'presence-test-type',
   uri: 'http://sharejs.org/types/presence-test-type',
   create: create,

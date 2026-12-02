@@ -1,7 +1,7 @@
-var expect = require('chai').expect;
-var util = require('../util');
+import { expect } from 'chai';
+import util = require('../util');
 
-module.exports = function(options) {
+export = function(options) {
   var getQuery = options.getQuery;
   var matchAllQuery = getQuery && getQuery({query: {}});
 

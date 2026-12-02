@@ -1,8 +1,8 @@
-var expect = require('chai').expect;
-var projections = require('../lib/projections');
-var defaultType = require('../lib/types').defaultType;
+import { expect } from 'chai';
+import projections = require('../lib/projections');
+import { defaultType } from '../lib/types';
 var type = defaultType.uri;
-var clone = require('../lib/util').clone;
+import { clone } from '../lib/util';
 
 describe('projection utility methods', function() {
   describe('projectSnapshot', function() {

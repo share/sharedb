@@ -1,17 +1,17 @@
-var Backend = require('../lib/backend');
-var MemoryDb = require('../lib/db/memory');
-var logger = require('../lib/logger');
-var sinon = require('sinon');
-var StreamSocket = require('../lib/stream-socket');
-var expect = require('chai').expect;
-var ACTIONS = require('../lib/message-actions').ACTIONS;
-var Connection = require('../lib/client/connection');
-var protocol = require('../lib/protocol');
-var LegacyConnection = require('sharedb-legacy/lib/client').Connection;
-var async = require('async');
-var types = require('../lib/types');
-var presenceTestType = require('./client/presence/presence-test-type');
-var util = require('./util');
+import Backend = require('../lib/backend');
+import MemoryDb = require('../lib/db/memory');
+import logger = require('../lib/logger');
+import sinon = require('sinon');
+import StreamSocket = require('../lib/stream-socket');
+import { expect } from 'chai';
+import { ACTIONS } from '../lib/message-actions';
+import Connection = require('../lib/client/connection');
+import protocol = require('../lib/protocol');
+import { Connection as LegacyConnection } from 'sharedb-legacy/lib/client';
+import async = require('async');
+import types = require('../lib/types');
+import presenceTestType = require('./client/presence/presence-test-type');
+import util = require('./util');
 types.register(presenceTestType.type);
 
 describe('Agent', function() {

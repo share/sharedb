@@ -1,8 +1,8 @@
-var MemoryPubSub = require('../lib/pubsub/memory');
-var PubSub = require('../lib/pubsub');
-var expect = require('chai').expect;
-var sinon = require('sinon');
-var pubsubTests = require('./pubsub');
+import MemoryPubSub = require('../lib/pubsub/memory');
+import PubSub = require('../lib/pubsub');
+import { expect } from 'chai';
+import sinon = require('sinon');
+import pubsubTests = require('./pubsub');
 
 pubsubTests(function(callback) {
   callback(null, new MemoryPubSub());

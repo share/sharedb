@@ -1,10 +1,10 @@
-var Backend = require('../../lib/backend');
-var expect = require('chai').expect;
-var MemoryDb = require('../../lib/db/memory');
-var MemoryMilestoneDb = require('../../lib/milestone-db/memory');
-var util = require('../util');
-var sinon = require('sinon');
-var async = require('async');
+import Backend = require('../../lib/backend');
+import { expect } from 'chai';
+import MemoryDb = require('../../lib/db/memory');
+import MemoryMilestoneDb = require('../../lib/milestone-db/memory');
+import util = require('../util');
+import sinon = require('sinon');
+import async = require('async');
 
 describe('SnapshotTimestampRequest', function() {
   var backend;

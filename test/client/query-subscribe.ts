@@ -1,10 +1,10 @@
-var expect = require('chai').expect;
-var async = require('async');
-var util = require('../util');
-var sinon = require('sinon');
-var ShareDBError = require('../../lib/error');
+import { expect } from 'chai';
+import async = require('async');
+import util = require('../util');
+import sinon = require('sinon');
+import ShareDBError = require('../../lib/error');
 
-module.exports = function(options) {
+export = function(options) {
   var getQuery = options.getQuery;
 
   describe('client query subscribe', function() {

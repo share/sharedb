@@ -1,8 +1,8 @@
-var expect = require('chai').expect;
-var async = require('async');
-var util = require('../util');
+import { expect } from 'chai';
+import async = require('async');
+import util = require('../util');
 
-module.exports = function(options) {
+export = function(options) {
   var getQuery = options.getQuery;
 
   describe('client query', function() {

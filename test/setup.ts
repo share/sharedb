@@ -1,7 +1,7 @@
-var logger = require('../lib/logger');
-var sinon = require('sinon');
-var sinonChai = require('sinon-chai');
-var chai = require('chai');
+import logger = require('../lib/logger');
+import sinon = require('sinon');
+import sinonChai = require('sinon-chai');
+import chai = require('chai');
 
 chai.use(sinonChai.default);
 

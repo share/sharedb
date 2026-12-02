@@ -1,6 +1,6 @@
-var expect = require('chai').expect;
+import { expect } from 'chai';
 
-module.exports = function(create) {
+export = function(create) {
   describe('pubsub', function() {
     beforeEach(function(done) {
       var self = this;

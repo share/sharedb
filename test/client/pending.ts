@@ -1,5 +1,5 @@
-var expect = require('chai').expect;
-var Backend = require('../../lib/backend');
+import { expect } from 'chai';
+import Backend = require('../../lib/backend');
 
 describe('client connection', function() {
   beforeEach(function() {

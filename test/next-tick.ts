@@ -1,5 +1,5 @@
-var nextTickImpl = require('../lib/next-tick');
-var expect = require('chai').expect;
+import nextTickImpl = require('../lib/next-tick');
+import { expect } from 'chai';
 
 describe('nextTick', function() {
   ['messageChannel', 'setTimeout'].forEach(function(name) {

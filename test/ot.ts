@@ -1,9 +1,9 @@
-var expect = require('chai').expect;
-var ot = require('../lib/ot');
-var types = require('../lib/types');
+import { expect } from 'chai';
+import ot = require('../lib/ot');
+import types = require('../lib/types');
 var type = types.defaultType;
-var presenceType = require('./client/presence/presence-test-type').type;
-var ShareDBError = require('../lib/error');
+import { type as presenceType } from './client/presence/presence-test-type';
+import ShareDBError = require('../lib/error');
 
 var ERROR_CODE = ShareDBError.CODES;
 types.register(presenceType);

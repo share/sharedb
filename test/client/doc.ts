@@ -1,12 +1,12 @@
-var Backend = require('../../lib/backend');
-var expect = require('chai').expect;
-var async = require('async');
-var json0 = require('ot-json0').type;
-var richText = require('rich-text').type;
-var ShareDBError = require('../../lib/error');
-var errorHandler = require('../util').errorHandler;
-var sinon = require('sinon');
-var types = require('../../lib/types');
+import Backend = require('../../lib/backend');
+import { expect } from 'chai';
+import async = require('async');
+import { type as json0 } from 'ot-json0';
+import { type as richText } from 'rich-text';
+import ShareDBError = require('../../lib/error');
+import { errorHandler } from '../util';
+import sinon = require('sinon');
+import types = require('../../lib/types');
 
 describe('Doc', function() {
   beforeEach(function() {

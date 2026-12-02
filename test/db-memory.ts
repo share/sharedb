@@ -1,9 +1,9 @@
-var expect = require('chai').expect;
-var Backend = require('../lib/backend');
-var DB = require('../lib/db');
-var BasicQueryableMemoryDB = require('./BasicQueryableMemoryDB');
-var async = require('async');
-var dbTests = require('./db');
+import { expect } from 'chai';
+import Backend = require('../lib/backend');
+import DB = require('../lib/db');
+import BasicQueryableMemoryDB = require('./BasicQueryableMemoryDB');
+import async = require('async');
+import dbTests = require('./db');
 
 describe('DB base class', function() {
   it('can call db.close() without callback', function() {

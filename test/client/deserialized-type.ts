@@ -1,7 +1,7 @@
 
 // A basic type that uses a custom linked list object type as its snapshot
 // data and therefore requires custom serialization into JSON
-exports.type = {
+export const type = {
   name: 'test-deserialized-type',
   uri: 'http://sharejs.org/types/test-deserialized-type',
   create: create,
@@ -12,7 +12,7 @@ exports.type = {
 
 // Type that additionally defines createDeserialized and supports passing
 // deserialized data to doc.create()
-exports.type2 = {
+export const type2 = {
   name: 'test-deserialized-type2',
   uri: 'http://sharejs.org/types/test-deserialized-type2',
   create: create,
@@ -24,7 +24,7 @@ exports.type2 = {
 
 // A node of a singly linked list to demonstrate use of a non-JSON type as
 // snapshot data
-exports.Node = Node;
+export { Node };
 
 // When type.createDeserialized is defined, it will be called on the client
 // instead of type.create, and type.create will be called on the server. Only
@@ -107,33 +107,43 @@ function transform(op1, op2, side) {
   throw new Error('Op not recognized');
 }
 
-// A custom linked list object type to demonstrate custom deserialization
-function Node(value, next) {
-  this.value = value;
-  this.next = next || null;
+/** A custom linked list object type to demonstrate custom deserialization */
+class Node {
+  value;
+  next;
+
+  constructor(value, next) {
+    this.value = value;
+    this.next = next || null;
+  }
+
+  at(index) {
+    var node = this;
+    while (index--) {
+      node = node.next;
+    }
+    return node;
+  }
+
+  insert(index, value) {
+    if (index === 0) {
+      return new Node(value, this);
+    }
+    var previous = this.at(index - 1);
+    var node = new Node(value, previous.next);
+    previous.next = node;
+    return this;
+  }
+
+  /**
+   * Implementing a toJSON serialization method for the doc.data object is
+   * needed if doc.create() is called with deserialized data
+   */
+  toJSON() {
+    var out = [];
+    for (var node = this; node; node = node.next) {
+      out.push(node.value);
+    }
+    return out;
+  }
 }
-Node.prototype.at = function(index) {
-  var node = this;
-  while (index--) {
-    node = node.next;
-  }
-  return node;
-};
-Node.prototype.insert = function(index, value) {
-  if (index === 0) {
-    return new Node(value, this);
-  }
-  var previous = this.at(index - 1);
-  var node = new Node(value, previous.next);
-  previous.next = node;
-  return this;
-};
-// Implementing a toJSON serialization method for the doc.data object is
-// needed if doc.create() is called with deserialized data
-Node.prototype.toJSON = function() {
-  var out = [];
-  for (var node = this; node; node = node.next) {
-    out.push(node.value);
-  }
-  return out;
-};

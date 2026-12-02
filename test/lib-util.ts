@@ -1,6 +1,6 @@
-var EventEmitter = require('../lib/emitter').EventEmitter;
-var util = require('../lib/util');
-var expect = require('chai').expect;
+import { EventEmitter } from '../lib/emitter';
+import util = require('../lib/util');
+import { expect } from 'chai';
 
 describe('util.callbackOrEmit', function() {
   var emitter;

@@ -1,12 +1,12 @@
-var Backend = require('../../lib/backend');
-var expect = require('chai').expect;
-var MemoryDb = require('../../lib/db/memory');
-var MemoryMilestoneDb = require('../../lib/milestone-db/memory');
-var sinon = require('sinon');
-var async = require('async');
-var json0v2 = require('ot-json0-v2').type;
-var types = require('../../lib/types');
-var clone = require('../../lib/util').clone;
+import Backend = require('../../lib/backend');
+import { expect } from 'chai';
+import MemoryDb = require('../../lib/db/memory');
+import MemoryMilestoneDb = require('../../lib/milestone-db/memory');
+import sinon = require('sinon');
+import async = require('async');
+import { type as json0v2 } from 'ot-json0-v2';
+import types = require('../../lib/types');
+import { clone } from '../../lib/util';
 
 describe('SnapshotVersionRequest', function() {
   var backend;
