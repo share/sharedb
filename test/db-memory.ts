@@ -3,6 +3,7 @@ var Backend = require('../lib/backend');
 var DB = require('../lib/db');
 var BasicQueryableMemoryDB = require('./BasicQueryableMemoryDB');
 var async = require('async');
+var dbTests = require('./db');
 
 describe('DB base class', function() {
   it('can call db.close() without callback', function() {
@@ -58,7 +59,7 @@ describe('DB base class', function() {
 
 describe('MemoryDB', function() {
   // Run all the DB-based tests against the BasicQueryableMemoryDB.
-  require('./db')({
+  dbTests({
     create: function(options, callback) {
       if (typeof options === 'function') {
         callback = options;

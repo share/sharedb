@@ -5,8 +5,8 @@ module.exports = BasicQueryableMemoryDB;
 // Extension of MemoryDB that supports query filters and sorts on simple
 // top-level properties, which is enough for the core ShareDB tests on
 // query subscription updating.
-function BasicQueryableMemoryDB() {
-  MemoryDB.apply(this, arguments);
+function BasicQueryableMemoryDB(options) {
+  MemoryDB.call(this, options);
 }
 BasicQueryableMemoryDB.prototype = Object.create(MemoryDB.prototype);
 BasicQueryableMemoryDB.prototype.constructor = BasicQueryableMemoryDB;

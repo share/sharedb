@@ -1,6 +1,7 @@
 var expect = require('chai').expect;
 var projections = require('../lib/projections');
-var type = require('../lib/types').defaultType.uri;
+var defaultType = require('../lib/types').defaultType;
+var type = defaultType.uri;
 var clone = require('../lib/util').clone;
 
 describe('projection utility methods', function() {

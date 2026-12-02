@@ -2,11 +2,12 @@ var MemoryPubSub = require('../lib/pubsub/memory');
 var PubSub = require('../lib/pubsub');
 var expect = require('chai').expect;
 var sinon = require('sinon');
+var pubsubTests = require('./pubsub');
 
-require('./pubsub')(function(callback) {
+pubsubTests(function(callback) {
   callback(null, new MemoryPubSub());
 });
-require('./pubsub')(function(callback) {
+pubsubTests(function(callback) {
   callback(null, new MemoryPubSub({prefix: 'foo'}));
 });
 

@@ -1,6 +1,7 @@
+module.exports = PresencePauser;
+
 // Helper middleware for precise control over when clients receive
 // presence updates
-module.exports = PresencePauser;
 function PresencePauser() {
   // Handler that can be set to be called when a message
   // is paused

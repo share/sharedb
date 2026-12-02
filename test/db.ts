@@ -2,6 +2,14 @@ var async = require('async');
 var expect = require('chai').expect;
 var Backend = require('../lib/backend');
 var ot = require('../lib/ot');
+var querySubscribeTests = require('./client/query-subscribe');
+var queryTests = require('./client/query');
+var projectionsTests = require('./client/projections');
+var submitTests = require('./client/submit');
+var submitJson1Tests = require('./client/submit-json1');
+var subscribeTests = require('./client/subscribe');
+
+module.exports = runDbTests;
 
 /**
  * Run the DB test suite. Useful for testing external DB adapters:
@@ -22,7 +30,7 @@ var ot = require('../lib/ot');
  *   return mappedQuery;
  * }
  */
-module.exports = function(options) {
+function runDbTests(options) {
   var create = options.create;
 
   describe('db', function() {
@@ -59,14 +67,14 @@ module.exports = function(options) {
     });
 
     if (options.getQuery) {
-      require('./client/query-subscribe')({getQuery: options.getQuery});
-      require('./client/query')({getQuery: options.getQuery});
-      require('./client/projections')({getQuery: options.getQuery});
+      querySubscribeTests({getQuery: options.getQuery});
+      queryTests({getQuery: options.getQuery});
+      projectionsTests({getQuery: options.getQuery});
     }
 
-    require('./client/submit')();
-    require('./client/submit-json1')();
-    require('./client/subscribe')();
+    submitTests();
+    submitJson1Tests();
+    subscribeTests();
 
     // Simplified mock of how submit request applies operations. The
     // noteworthy dependency is that it always calls getSnapshot with
@@ -854,4 +862,4 @@ module.exports = function(options) {
       });
     }
   });
-};
+}
