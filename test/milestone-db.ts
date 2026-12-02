@@ -1,10 +1,10 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import Backend = require('../lib/backend');
 import MilestoneDB = require('../lib/milestone-db');
 import NoOpMilestoneDB = require('../lib/milestone-db/no-op');
 import Snapshot = require('../lib/snapshot');
 import async = require('async');
-import { errorHandler } from './util';
+import {errorHandler} from './util';
 
 describe('Base class', function() {
   var db;

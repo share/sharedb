@@ -1,6 +1,6 @@
 import Backend = require('../lib/backend');
 import MemoryDB = require('../lib/db/memory');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import sinon = require('sinon');
 import logger = require('../lib/logger');
 
@@ -18,7 +18,7 @@ describe('Backend', function() {
         var error = new Error('foo');
         sinon.spy(logger, 'error');
         backend.errorHandler(error);
-        expect(logger.error.callCount).to.equal(1);
+        expect((logger.error as sinon.SinonSpy).callCount).to.equal(1);
       });
 
       it('overrides with another function', function() {

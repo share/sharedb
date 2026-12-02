@@ -1,5 +1,5 @@
 import protocol = require('../lib/protocol');
-import { expect } from 'chai';
+import {expect} from 'chai';
 
 describe('protocol', function() {
   describe('checkAtLeast', function() {

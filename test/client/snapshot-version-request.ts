@@ -1,12 +1,12 @@
 import Backend = require('../../lib/backend');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import MemoryDb = require('../../lib/db/memory');
 import MemoryMilestoneDb = require('../../lib/milestone-db/memory');
 import sinon = require('sinon');
 import async = require('async');
-import { type as json0v2 } from 'ot-json0-v2';
+import {type as json0v2} from 'ot-json0-v2';
 import types = require('../../lib/types');
-import { clone } from '../../lib/util';
+import {clone} from '../../lib/util';
 
 describe('SnapshotVersionRequest', function() {
   var backend;
@@ -557,7 +557,7 @@ describe('SnapshotVersionRequest', function() {
           function(next) {
             sinon.spy(milestoneDb, 'getMilestoneSnapshot');
             sinon.spy(db, 'getOps');
-            sinon.stub(db, 'getSnapshot').callsFake(function(_collection, _id, _fields, _options, callback) {
+            sinon.stub(db, 'getSnapshot').callsFake(function(_collection, _id, _fields, _options, callback: any) {
               callback(new Error('TEST_ERROR'));
             });
             backendWithMilestones.connect().fetchSnapshot('books', 'mocking-bird', null, function(error) {
@@ -602,12 +602,12 @@ describe('SnapshotVersionRequest', function() {
 
       beforeEach(function() {
         defaultType = types.defaultType;
-        types.defaultType = json0v2;
+        (types as any).defaultType = json0v2;
         types.register(json0v2);
       });
 
       afterEach(function() {
-        types.defaultType = defaultType;
+        (types as any).defaultType = defaultType;
         types.register(defaultType);
       });
 
@@ -659,12 +659,12 @@ describe('SnapshotVersionRequest', function() {
 
       beforeEach(function() {
         defaultType = types.defaultType;
-        types.defaultType = json0v2;
+        (types as any).defaultType = json0v2;
         types.register(json0v2);
       });
 
       afterEach(function() {
-        types.defaultType = defaultType;
+        (types as any).defaultType = defaultType;
         types.register(defaultType);
       });
 

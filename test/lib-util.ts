@@ -1,6 +1,6 @@
-import { EventEmitter } from '../lib/emitter';
+import {EventEmitter} from '../lib/emitter';
 import util = require('../lib/util');
-import { expect } from 'chai';
+import {expect} from 'chai';
 
 describe('util.callbackOrEmit', function() {
   var emitter;

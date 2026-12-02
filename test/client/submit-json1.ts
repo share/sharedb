@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import types = require('../../lib/types');
 import json1Type = require('ot-json1');
 types.register(json1Type.type);

@@ -1,10 +1,10 @@
 import async = require('async');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import sinon = require('sinon');
 import types = require('../../lib/types');
 import deserializedType = require('./deserialized-type');
 import numberType = require('./number-type');
-import { errorHandler } from '../util';
+import {errorHandler} from '../util';
 import richText = require('rich-text');
 types.register(deserializedType.type);
 types.register(deserializedType.type2);
@@ -223,7 +223,7 @@ export = function() {
         beforeEach(function() {
           var getSnapshot = this.backend.db.getSnapshot;
           sinon.stub(this.backend.db, 'getSnapshot')
-            .callsFake(function() {
+            .callsFake(function(this: unknown) {
               var args = Array.from(arguments);
               var callback = args.pop();
               args.push(function(error, snapshot) {

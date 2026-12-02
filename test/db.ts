@@ -1,5 +1,5 @@
 import async = require('async');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import Backend = require('../lib/backend');
 import ot = require('../lib/ot');
 import querySubscribeTests = require('./client/query-subscribe');
@@ -88,8 +88,8 @@ function runDbTests(options) {
           var succeeded = false;
           return callback(null, succeeded);
         }
-        var err = ot.apply(snapshot, op);
-        if (err) return callback(err);
+        var applyError = ot.apply(snapshot, op);
+        if (applyError) return callback(applyError);
         db.commit(collection, id, op, snapshot, null, callback);
       });
     }

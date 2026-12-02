@@ -3,11 +3,11 @@ import MemoryDb = require('../lib/db/memory');
 import logger = require('../lib/logger');
 import sinon = require('sinon');
 import StreamSocket = require('../lib/stream-socket');
-import { expect } from 'chai';
-import { ACTIONS } from '../lib/message-actions';
+import {expect} from 'chai';
+import {ACTIONS} from '../lib/message-actions';
 import Connection = require('../lib/client/connection');
 import protocol = require('../lib/protocol');
-import { Connection as LegacyConnection } from 'sharedb-legacy/lib/client';
+import {Connection as LegacyConnection} from 'sharedb-legacy/lib/client';
 import async = require('async');
 import types = require('../lib/types');
 import presenceTestType = require('./client/presence/presence-test-type');
@@ -41,7 +41,7 @@ describe('Agent', function() {
 
     function expectRejected(message, expectedError, done) {
       var dbReads = ['getSnapshot', 'getSnapshotBulk', 'getOps', 'getOpsBulk', 'query'].map(function(method) {
-        return sinon.spy(MemoryDb.prototype, method);
+        return sinon.spy(MemoryDb.prototype, method as keyof MemoryDb);
       });
       connection.on('receive', function(request) {
         var reply = request.data;
@@ -223,7 +223,7 @@ describe('Agent', function() {
 
     it('does not warn for clients on protocol v1.0', function(done) {
       backend.use('receive', function(request, next) {
-        var error = null;
+        var error: Error | null = null;
         if (request.data.a === ACTIONS.handshake) error = new Error('Unexpected handshake');
         next(error);
       });
@@ -297,7 +297,7 @@ describe('Agent', function() {
     });
 
     it('does not deliver ops to a query on a collection whose channel matches the doc channel', function(done) {
-      var opMessages = [];
+      var opMessages: any[] = [];
       var diaryEdit = {p: ['diary'], od: 'Dear diary', oi: 'Dear diary, again'};
       subscriber.on('receive', function(request) {
         if (request.data.a === ACTIONS.op) opMessages.push(request.data);
@@ -331,7 +331,7 @@ describe('Agent', function() {
         context.channels = ['shared'];
         next();
       });
-      var opMessages = [];
+      var opMessages: any[] = [];
       var rename = {p: ['name'], od: 'Fido', oi: 'Rex'};
       subscriber.on('receive', function(request) {
         if (request.data.a === ACTIONS.op) opMessages.push(request.data);
@@ -368,7 +368,7 @@ describe('Agent', function() {
       });
 
       function expectOnlyPresence(presence, callback) {
-        var messages = [];
+        var messages: any[] = [];
         subscriber.on('receive', function(request) {
           messages.push(request.data);
         });
@@ -626,13 +626,13 @@ describe('Agent', function() {
       backend.use('readSnapshots', function(context, next) {
         next(new Error('Forbidden'));
       });
-      var sentOps = [];
+      var sentOps: any[] = [];
       backend.on('send', function(agent, message) {
         if (message.a === ACTIONS.op) sentOps.push(message);
       });
       var getOpsBulk = backend.getOpsBulk;
       var finishGettingOps;
-      sinon.stub(backend, 'getOpsBulk').callsFake(function(agent, collection, fromMap, toMap, callback) {
+      sinon.stub(backend, 'getOpsBulk').callsFake(function(agent, collection, fromMap, toMap, callback: any) {
         finishGettingOps = function() {
           getOpsBulk.call(backend, agent, collection, fromMap, toMap, function(error, opsMap) {
             callback(error, opsMap);
@@ -711,11 +711,11 @@ describe('Agent', function() {
 
     it('keeps a newer subscription with the same id if re-polling the query fails', function(done) {
       var failRepoll;
-      sinon.stub(backend.db, 'queryPoll').callsFake(function(collection, query, options, callback) {
+      sinon.stub(backend.db, 'queryPoll').callsFake(function(collection, query, options, callback: any) {
         failRepoll = callback.bind(null, new Error('Forbidden'));
         connection.send({a: ACTIONS.querySubscribe, id: 1, c: 'dogs', q: {}});
       });
-      var replies = [];
+      var replies: any[] = [];
       resubscribe([['fido', 0]], function(reply) {
         replies.push(reply);
         if (replies.length === 1) return failRepoll();
@@ -736,7 +736,7 @@ describe('Agent', function() {
           done();
         });
         var getOpsBulk = backend.db.getOpsBulk;
-        sinon.stub(backend.db, 'getOpsBulk').callsFake(function(collection, fromMap, toMap, options, callback) {
+        sinon.stub(backend.db, 'getOpsBulk').callsFake(function(collection, fromMap, toMap, options, callback: any) {
           backend.db.getOpsBulk.restore();
           getOpsBulk.call(backend.db, collection, fromMap, toMap, options, function(error, opsMap) {
             writer.fetch(function(error) {

@@ -1,12 +1,12 @@
 import Backend = require('../../../lib/backend');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import async = require('async');
 import types = require('../../../lib/types');
 import presenceTestType = require('./presence-test-type');
-import { errorHandler } from '../../util';
+import {errorHandler} from '../../util';
 import PresencePauser = require('./presence-pauser');
 import sinon = require('sinon');
-import { ACTIONS } from '../../../lib/message-actions';
+import {ACTIONS} from '../../../lib/message-actions';
 import ShareDBError = require('../../../lib/error');
 types.register(presenceTestType.type);
 

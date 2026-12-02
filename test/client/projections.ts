@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import util = require('../util');
 
 export = function(options) {
@@ -117,7 +117,7 @@ export = function(options) {
     }
 
     describe('op fetch', function() {
-      function test(op, expected, done) {
+      function test(this: Mocha.Context, op, expected, done) {
         var connection = this.connection;
         var connection2 = this.backend.connect();
         var fido = connection2.get('dogs_summary', 'fido');
@@ -138,7 +138,7 @@ export = function(options) {
     });
 
     describe('op subscribe', function() {
-      function test(op, expected, done) {
+      function test(this: Mocha.Context, op, expected, done) {
         var connection = this.connection;
         var connection2 = this.backend.connect();
         var fido = connection2.get('dogs_summary', 'fido');
@@ -157,7 +157,7 @@ export = function(options) {
 
     if (getQuery) {
       describe('op fetch query', function() {
-        function test(op, expected, done) {
+        function test(this: Mocha.Context, op, expected, done) {
           var connection = this.connection;
           var connection2 = this.backend.connect();
           var fido = connection2.get('dogs_summary', 'fido');
@@ -178,7 +178,7 @@ export = function(options) {
       });
 
       describe('op subscribe query', function() {
-        function test(op, expected, done) {
+        function test(this: Mocha.Context, op, expected, done) {
           var connection = this.connection;
           var connection2 = this.backend.connect();
           var fido = connection2.get('dogs_summary', 'fido');
@@ -217,7 +217,7 @@ export = function(options) {
       }
 
       describe('subscribe query', function() {
-        function test(trigger, callback) {
+        function test(this: Mocha.Context, trigger, callback) {
           var connection = this.connection;
           var connection2 = this.backend.connect();
           var query = connection2.createSubscribeQuery('dogs_summary', matchAllQuery, null, function(err) {
@@ -255,7 +255,7 @@ export = function(options) {
       });
 
       describe('fetch query', function() {
-        function test(trigger, callback) {
+        function test(this: Mocha.Context, trigger, callback) {
           var connection = this.connection;
           var connection2 = this.backend.connect();
           trigger(connection, function(err) {
@@ -268,7 +268,7 @@ export = function(options) {
     }
 
     describe('submit on projected doc', function() {
-      function test(op, expected, done) {
+      function test(this: Mocha.Context, op, expected, done) {
         var doc = this.connection.get('dogs', 'fido');
         var projected = this.backend.connect().get('dogs_summary', 'fido');
         projected.fetch(function(err) {
@@ -284,7 +284,7 @@ export = function(options) {
           });
         });
       }
-      function testError(op, done) {
+      function testError(this: Mocha.Context, op, done) {
         var doc = this.connection.get('dogs', 'fido');
         var projected = this.backend.connect().get('dogs_summary', 'fido');
         projected.fetch(function(err) {

@@ -1,5 +1,5 @@
 import Backend = require('../../lib/backend');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import MemoryDb = require('../../lib/db/memory');
 import MemoryMilestoneDb = require('../../lib/milestone-db/memory');
 import util = require('../util');
@@ -610,7 +610,7 @@ describe('SnapshotTimestampRequest', function() {
           sinon.spy(milestoneDb, 'getMilestoneSnapshotAtOrAfterTime');
           sinon.spy(db, 'getOps');
 
-          sinon.stub(db, 'getSnapshot').callsFake(function(_collection, _id, _fields, _options, callback) {
+          sinon.stub(db, 'getSnapshot').callsFake(function(_collection, _id, _fields, _options, callback: any) {
             callback(new Error('TEST_ERROR'));
           });
 

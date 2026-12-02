@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import async = require('async');
 import util = require('../util');
 import sinon = require('sinon');
@@ -570,7 +570,7 @@ function commonTests(options) {
     });
     var query = connection.createSubscribeQuery('items', this.matchAllDbQuery);
     query.on('error', done);
-    var batchSizes = [];
+    var batchSizes: any[] = [];
     var total = 0;
 
     query.on('insert', function(docs) {
@@ -620,7 +620,7 @@ function commonTests(options) {
     this.backend.db.pollDebounce = 2000;
     var query = connection.createSubscribeQuery('items', this.matchAllDbQuery);
     query.on('error', done);
-    var batchSizes = [];
+    var batchSizes: any[] = [];
     var total = 0;
 
     query.on('insert', function(docs) {
@@ -973,7 +973,7 @@ function commonTests(options) {
   });
 
   it('returns pubSub error if fails to subscribe to channel', function(done) {
-    sinon.stub(this.backend.pubsub, 'subscribe').callsFake(function(_channel, callback) {
+    sinon.stub(this.backend.pubsub, 'subscribe').callsFake(function(_channel, callback: any) {
       callback(new Error('TEST_ERROR'));
     });
     var connection = this.backend.connect();

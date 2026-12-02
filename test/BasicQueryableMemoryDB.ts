@@ -61,7 +61,7 @@ function querySnapshot(snapshot, query) {
     // This fake only supports simple property equality filters, so
     // throw an error on Mongo-like filter properties with dots.
     if (queryKey.includes('.')) {
-      throw new Error('Only simple property filters are supported, got:', queryKey);
+      throw new Error('Only simple property filters are supported, got: ' + queryKey);
     }
     if (snapshot.data[queryKey] !== query.filter[queryKey]) {
       return false;

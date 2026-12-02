@@ -1,6 +1,6 @@
 import MemoryPubSub = require('../lib/pubsub/memory');
 import PubSub = require('../lib/pubsub');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import sinon = require('sinon');
 import pubsubTests = require('./pubsub');
 
@@ -14,7 +14,7 @@ pubsubTests(function(callback) {
 describe('PubSub base class', function() {
   it('returns an error if _subscribe is unimplemented', function(done) {
     var pubsub = new PubSub();
-    pubsub.subscribe('x', function(err) {
+    pubsub.subscribe('x', function(err: any) {
       expect(err).instanceOf(Error);
       expect(err.code).to.equal('ERR_DATABASE_METHOD_NOT_IMPLEMENTED');
       done();
@@ -32,7 +32,7 @@ describe('PubSub base class', function() {
   });
 
   it('returns the _subscribe error to every concurrent subscriber', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     sinon.spy(pubsub, '_subscribe');
     var errors = 0;
     function onSubscribe(err) {
@@ -46,7 +46,7 @@ describe('PubSub base class', function() {
   });
 
   it('calls _subscribe again after a failed subscribe', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     pubsub.subscribe('x', function(err) {
       expect(err.code).to.equal('ERR_DATABASE_METHOD_NOT_IMPLEMENTED');
       pubsub._subscribe = function(channel, callback) {
@@ -61,7 +61,7 @@ describe('PubSub base class', function() {
   });
 
   it('can resubscribe from a callback that destroyed the last stream', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     pubsub._subscribe = function(channel, callback) {
       callback();
     };
@@ -76,7 +76,7 @@ describe('PubSub base class', function() {
   });
 
   it('stays subscribed when the last stream is destroyed just after a subscribe', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     pubsub._subscribe = sinon.spy(function(channel, callback) {
       callback();
     });
@@ -98,7 +98,7 @@ describe('PubSub base class', function() {
   });
 
   it('waits for an in-flight _unsubscribe before calling _subscribe', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     var finishUnsubscribe;
     pubsub._subscribe = sinon.spy(function(channel, callback) {
       callback();
@@ -125,7 +125,7 @@ describe('PubSub base class', function() {
   });
 
   it('subscribes before throwing an unhandled in-flight _unsubscribe error', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     var finishUnsubscribe;
     pubsub._subscribe = function(channel, callback) {
       callback();
@@ -151,7 +151,7 @@ describe('PubSub base class', function() {
   });
 
   it('emits an error if _unsubscribe is unimplemented', function(done) {
-    var pubsub = new PubSub();
+    var pubsub: any = new PubSub();
     pubsub._subscribe = function(channel, callback) {
       callback();
     };
@@ -169,7 +169,7 @@ describe('PubSub base class', function() {
   it('returns an error if _publish is unimplemented', function(done) {
     var pubsub = new PubSub();
     pubsub.on('error', done);
-    pubsub.publish(['x', 'y'], {test: true}, function(err) {
+    pubsub.publish(['x', 'y'], {test: true}, function(err: any) {
       expect(err).instanceOf(Error);
       expect(err.code).to.equal('ERR_DATABASE_METHOD_NOT_IMPLEMENTED');
       done();

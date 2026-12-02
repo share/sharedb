@@ -1,10 +1,12 @@
+import type {Type} from '../../../lib/sharedb';
+
 export const type = {
   name: 'presence-test-type',
   uri: 'http://sharejs.org/types/presence-test-type',
   create: create,
   apply: apply,
   transformPresence: transformPresence
-};
+} as Type;
 
 function create(data) {
   return typeof data === 'string' ? data : '';

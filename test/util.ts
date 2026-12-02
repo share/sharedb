@@ -9,7 +9,7 @@ export function sortById(docs) {
 }
 
 export function pluck(docs, key) {
-  var values = [];
+  var values: any[] = [];
   for (var i = 0; i < docs.length; i++) {
     values.push(docs[i][key]);
   }
@@ -21,7 +21,7 @@ export function pluck(docs, key) {
  * @see {@link sinon.useFakeTimers}
  * @see {@link https://github.com/sinonjs/fake-timers#clocksettickmodemode}
  */
-export function useFakeTimers(config) {
+export function useFakeTimers(config?) {
   if (config == null) {
     config = {};
   } else if (typeof config !== 'object') {
@@ -41,7 +41,7 @@ export function useFakeTimers(config) {
 // or more, it won't call back for the first time, but it will call back for
 // each following time. Calls back immediately if called with an error.
 //
-// Return argument is a function with the property `calls`. This property
+// Return argument is a function with the property `called`. This property
 // starts at zero and increments for each call.
 export function callAfter(calls, callback) {
   if (typeof calls !== 'number') {
@@ -50,12 +50,12 @@ export function callAfter(calls, callback) {
   if (typeof callback !== 'function') {
     throw new Error('Required `callback` argument must be a function');
   }
-  var callbackAfter = function(err) {
+  function callbackAfter(err?) {
     callbackAfter.called++;
     if (err) return callback(err);
     if (callbackAfter.called <= calls) return;
     callback();
-  };
+  }
   callbackAfter.called = 0;
   return callbackAfter;
 }

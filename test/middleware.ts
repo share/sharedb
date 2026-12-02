@@ -1,12 +1,12 @@
 import Backend = require('../lib/backend');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import util = require('./util');
 import types = require('../lib/types');
 var errorHandler = util.errorHandler;
 import ShareDBError = require('../lib/error');
 import sinon = require('sinon');
 import crypto = require('crypto');
-import { ACTIONS } from '../lib/message-actions';
+import {ACTIONS} from '../lib/message-actions';
 
 var ERROR_CODE = ShareDBError.CODES;
 
@@ -72,7 +72,7 @@ describe('middleware', function() {
         next();
       });
 
-      var srcs = [];
+      var srcs: any[] = [];
       backend.use('submit', function(request, next) {
         srcs.push(request.op.src);
         next();
@@ -554,7 +554,7 @@ describe('middleware', function() {
     }
 
     it('is triggered between a lost commit and the next attempt', function(done) {
-      var actions = [];
+      var actions: string[] = [];
       ['submit', 'apply', 'commit', 'retry', 'afterWrite'].forEach(function(action) {
         backend.use(action, function(request, next) {
           if (request.op.src === doc.connection.id) actions.push(action);
@@ -571,7 +571,7 @@ describe('middleware', function() {
     });
 
     it('has the number of retries so far', function(done) {
-      var retries = [];
+      var retries: any[] = [];
       backend.use('retry', function(request, next) {
         retries.push(request.retries);
         next();
@@ -615,7 +615,7 @@ describe('middleware', function() {
     });
 
     it('lets middleware reset state before the next attempt', function(done) {
-      var snapshotsBeforeApply = [];
+      var snapshotsBeforeApply: any[] = [];
       backend.use('apply', function(request, next) {
         if (request.op.src !== doc.connection.id) return next();
         if (!request.snapshotBeforeApply) {
@@ -1065,11 +1065,13 @@ describe('middleware', function() {
       // race is rejected during transform
       var commit = backend.db.commit;
       var lostRace = false;
-      sinon.stub(backend.db, 'commit').callsFake(function(collection, id, op, snapshot, options, callback) {
-        if (lostRace) return commit.call(this, collection, id, op, snapshot, options, callback);
-        lostRace = true;
-        process.nextTick(callback, null, false);
-      });
+      sinon.stub(backend.db, 'commit').callsFake(
+        function(this: unknown, collection, id, op, snapshot, options, callback: any) {
+          if (lostRace) return commit.call(this, collection, id, op, snapshot, options, callback);
+          lostRace = true;
+          process.nextTick(callback, null, false);
+        }
+      );
 
       doc = connection.get('dogs', 'rover');
       doc.create({name: 'rover', fixups: 0}, function(error) {

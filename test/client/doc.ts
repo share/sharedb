@@ -1,10 +1,10 @@
 import Backend = require('../../lib/backend');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import async = require('async');
-import { type as json0 } from 'ot-json0';
-import { type as richText } from 'rich-text';
+import {type as json0} from 'ot-json0';
+import {type as richText} from 'rich-text';
 import ShareDBError = require('../../lib/error');
-import { errorHandler } from '../util';
+import {errorHandler} from '../util';
 import sinon = require('sinon');
 import types = require('../../lib/types');
 
@@ -214,7 +214,7 @@ describe('Doc', function() {
         }
       ];
       doc.on('op', function(op, source) {
-        var handler = handlers.shift();
+        var handler = handlers.shift()!;
         handler(op, source);
       });
       doc2.submitOp([{p: ['color'], oi: 'brown'}], function(err) {
@@ -263,7 +263,7 @@ describe('Doc', function() {
         }
       ];
       doc.on('op', function(op, source) {
-        var handler = handlers.shift();
+        var handler = handlers.shift()!;
         handler(op, source);
       });
       doc2.submitOp([{p: ['age'], oi: 2}, {p: ['owner'], oi: 'sue'}], function(err) {
@@ -344,7 +344,7 @@ describe('Doc', function() {
         }
       ];
       doc.on('op', function(op, source) {
-        var handler = handlers.shift();
+        var handler = handlers.shift()!;
         handler(op, source);
       });
       var remoteOp = [
@@ -683,7 +683,7 @@ describe('Doc', function() {
 
   describe('errors on ops that could cause prototype corruption', function() {
     afterEach(function() {
-      delete Object.prototype.polluted;
+      delete (Object.prototype as any).polluted;
     });
 
     ['__proto__', 'constructor'].forEach(function(badProp) {
@@ -789,7 +789,7 @@ describe('Doc', function() {
             if (error) {
               return done(error);
             }
-            expect({}.polluted).to.equal(undefined);
+            expect(({} as any).polluted).to.equal(undefined);
             done();
           });
           connection.send({
@@ -808,7 +808,7 @@ describe('Doc', function() {
     function expectInvalidPathSegment(error) {
       expect(error.code).to.equal(ShareDBError.CODES.ERR_OT_OP_NOT_APPLIED);
       expect(error.message).to.equal('Invalid path segment');
-      expect({}.polluted).to.equal(undefined);
+      expect(({} as any).polluted).to.equal(undefined);
     }
 
     describe('ops from the server', function() {
@@ -922,7 +922,7 @@ describe('Doc', function() {
       [
         {name: 'a bare op component', op: {p: ['__proto__', 'polluted'], oi: 'oops'}},
         {name: 'an op that is also shaped like a component', op: (function() {
-          var op = [{p: ['__proto__', 'polluted'], oi: 'oops'}];
+          var op: any = [{p: ['__proto__', 'polluted'], oi: 'oops'}];
           op.p = [];
           return op;
         })()},

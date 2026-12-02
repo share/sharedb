@@ -24,7 +24,7 @@ export const type2 = {
 
 // A node of a singly linked list to demonstrate use of a non-JSON type as
 // snapshot data
-export { Node };
+export {Node};
 
 // When type.createDeserialized is defined, it will be called on the client
 // instead of type.create, and type.create will be called on the server. Only
@@ -51,7 +51,7 @@ function createDeserialized(data) {
 // Method called when a snapshot is ingested to cast it into deserialized type
 // before setting on doc.data
 function deserialize(array) {
-  var node = null;
+  var node: Node | null = null;
   for (var i = array.length; i--;) {
     var value = array[i];
     node = new Node(value, node);
@@ -112,7 +112,7 @@ class Node {
   value;
   next;
 
-  constructor(value, next) {
+  constructor(value, next?) {
     this.value = value;
     this.next = next || null;
   }
@@ -140,7 +140,7 @@ class Node {
    * needed if doc.create() is called with deserialized data
    */
   toJSON() {
-    var out = [];
+    var out: any[] = [];
     for (var node = this; node; node = node.next) {
       out.push(node.value);
     }

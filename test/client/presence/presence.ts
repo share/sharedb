@@ -1,9 +1,9 @@
 import Backend = require('../../../lib/backend');
 import logger = require('../../../lib/logger');
 import PresencePauser = require('./presence-pauser');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import async = require('async');
-import { errorHandler } from '../../util';
+import {errorHandler} from '../../util';
 import sinon = require('sinon');
 
 describe('Presence', function() {
@@ -155,7 +155,7 @@ describe('Presence', function() {
       function(next) {
         // Middleware that ensures the presence update replies before the
         // unsubscribe, so the local presence is destroyed first
-        var replies = [];
+        var replies: any[] | null = [];
         backend.use('reply', function(message, cb) {
           if (!replies) return cb();
           if (message.reply.a !== 'p') return replies.push(cb);
@@ -558,7 +558,7 @@ describe('Presence', function() {
 
   it('returns the error if a local presence cannot be destroyed because of a bad submit', function(done) {
     var localPresence1 = presence1.create('presence-1');
-    sinon.stub(localPresence1, 'submit').callsFake(function(value, callback) {
+    sinon.stub(localPresence1, 'submit').callsFake(function(value, callback: any) {
       callback(new Error('bad'));
     });
 
@@ -581,7 +581,7 @@ describe('Presence', function() {
   });
 
   it('returns unsubscribe errors when trying to destroy presence', function(done) {
-    sinon.stub(presence1, 'unsubscribe').callsFake(function(callback) {
+    sinon.stub(presence1, 'unsubscribe').callsFake(function(callback: any) {
       callback(new Error('bad'));
     });
 
@@ -592,7 +592,7 @@ describe('Presence', function() {
   });
 
   it('emits unsubscribe errors when trying to destroy presence', function(done) {
-    sinon.stub(presence1, 'unsubscribe').callsFake(function(callback) {
+    sinon.stub(presence1, 'unsubscribe').callsFake(function(callback: any) {
       callback(new Error('bad'));
     });
 
@@ -1082,7 +1082,7 @@ describe('Presence', function() {
 
   it('broadcasts presence submitted after unsubscribing while an older one is still in middleware', function(done) {
     var localPresence1 = presence1.create('presence-1');
-    var heldPresences = [];
+    var heldPresences: any[] = [];
     var onHeld;
 
     backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {

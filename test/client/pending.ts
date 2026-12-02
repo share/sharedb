@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import Backend = require('../../lib/backend');
 
 describe('client connection', function() {

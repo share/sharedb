@@ -1,8 +1,8 @@
 import sinon = require('sinon');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import Backend = require('../../lib/backend');
 import Connection = require('../../lib/client/connection');
-import { Connection as LegacyConnection } from 'sharedb-legacy/lib/client';
+import {Connection as LegacyConnection} from 'sharedb-legacy/lib/client';
 import StreamSocket = require('../../lib/stream-socket');
 
 describe('client connection', function() {
@@ -213,13 +213,13 @@ describe('client connection', function() {
   describe('state management using setSocket', function() {
     it('initial connection.state is connecting, if socket.readyState is CONNECTING', function() {
       // https://html.spec.whatwg.org/multipage/web-sockets.html#dom-websocket-connecting
-      var socket = {readyState: 0};
+      var socket: any = {readyState: 0};
       var connection = new Connection(socket);
       expect(connection.state).equal('connecting');
     });
 
     it('initial connection.state is connecting and init handshake, if socket.readyState is OPEN', function() {
-      var socket = {
+      var socket: any = {
         readyState: 1,
         send: sinon.spy()
       };
@@ -232,14 +232,14 @@ describe('client connection', function() {
 
     it('initial connection.state is disconnected, if socket.readyState is CLOSING', function() {
       // https://html.spec.whatwg.org/multipage/web-sockets.html#dom-websocket-closing
-      var socket = {readyState: 2};
+      var socket: any = {readyState: 2};
       var connection = new Connection(socket);
       expect(connection.state).equal('disconnected');
     });
 
     it('initial connection.state is disconnected, if socket.readyState is CLOSED', function() {
       // https://html.spec.whatwg.org/multipage/web-sockets.html#dom-websocket-closed
-      var socket = {readyState: 3};
+      var socket: any = {readyState: 3};
       var connection = new Connection(socket);
       expect(connection.state).equal('disconnected');
     });

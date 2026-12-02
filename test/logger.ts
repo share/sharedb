@@ -1,5 +1,5 @@
 import Logger = require('../lib/logger/logger');
-import { expect } from 'chai';
+import {expect} from 'chai';
 import sinon = require('sinon');
 
 describe('Logger', function() {
@@ -11,7 +11,7 @@ describe('Logger', function() {
     it('logs to console by default', function() {
       var logger = new Logger();
       logger.warn('warning');
-      expect(console.warn.calledOnceWithExactly('warning')).to.equal(true);
+      expect((console.warn as sinon.SinonStub).calledOnceWithExactly('warning')).to.equal(true);
     });
 
     it('overrides console', function() {
@@ -23,7 +23,7 @@ describe('Logger', function() {
 
       logger.warn('warning');
 
-      expect(console.warn.notCalled).to.equal(true);
+      expect((console.warn as sinon.SinonStub).notCalled).to.equal(true);
       expect(customWarn.calledOnceWithExactly('warning')).to.equal(true);
     });
 
@@ -31,12 +31,12 @@ describe('Logger', function() {
       var badWarn = 'not a function';
       var logger = new Logger();
       logger.setMethods({
-        warn: badWarn
+        warn: badWarn as any
       });
 
       logger.warn('warning');
 
-      expect(console.warn.calledOnceWithExactly('warning')).to.equal(true);
+      expect((console.warn as sinon.SinonStub).calledOnceWithExactly('warning')).to.equal(true);
     });
   });
 });

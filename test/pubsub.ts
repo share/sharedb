@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 
 export = function(create) {
   describe('pubsub', function() {
@@ -68,11 +68,11 @@ export = function(create) {
         subscribeCalls++;
         return _subscribe.apply(this, arguments);
       };
-      var received = [];
+      var received: any[] = [];
       var finished = 0;
       function onSubscribe(err, stream) {
         if (err) return done(err);
-        var messages = [];
+        var messages: any[] = [];
         received.push(messages);
         stream.on('data', function(data) {
           messages.push(data.n);

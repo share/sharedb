@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import {expect} from 'chai';
 import Backend = require('../lib/backend');
 import DB = require('../lib/db');
 import BasicQueryableMemoryDB = require('./BasicQueryableMemoryDB');
@@ -42,7 +42,7 @@ describe('DB base class', function() {
 
   it('returns an error if db.query() is unimplemented', function(done) {
     var db = new DB();
-    db.query('testcollection', {x: 5}, null, null, function(err) {
+    db.query('testcollection', {x: 5}, null as any, null, function(err) {
       expect(err).instanceOf(Error);
       done();
     });
