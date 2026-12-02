@@ -29,9 +29,9 @@ class SubmitRequest {
   projection: ReadonlyProjection | undefined;
   collection: string;
   id: string;
-  op: AnyOp & (CreateOp | DeleteOp | EditOp);
+  op: CreateOp | DeleteOp | EditOp;
   options: BackendSubmitOptions | null;
-  extra: {source?: any};
+  extra: {source?: any} | undefined;
   start: number;
 
   /** Set as this request is sent through middleware */
@@ -65,7 +65,7 @@ class SubmitRequest {
     agent: Agent,
     index: string,
     id: string,
-    op: SubmitRequest['op'],
+    op: SubmitRequest['op'] & Pick<AnyOp, 'x'>,
     options: BackendSubmitOptions | null
   ) {
     this.backend = backend;
@@ -79,7 +79,7 @@ class SubmitRequest {
     this.op = op;
     this.options = options;
 
-    this.extra = op.x!;
+    this.extra = op.x;
     delete op.x;
 
     this.start = Date.now();
@@ -108,14 +108,14 @@ class SubmitRequest {
       );
     }
 
-    if (this.op.del) {
+    if ((this.op as DeleteOp).del) {
       throw new ShareDBError(
         ERROR_CODE.ERR_CANNOT_FIXUP_DELETION,
         'fixup cannot be applied on deletion ops'
       );
     }
 
-    var typeId = this.op.create ? this.op.create.type : this.snapshot!.type;
+    var typeId = (this.op as CreateOp).create ? (this.op as CreateOp).create.type : this.snapshot!.type;
     var type = types.map[typeId!];
     if (typeof type.compose !== 'function') {
       throw new ShareDBError(
@@ -125,13 +125,15 @@ class SubmitRequest {
     }
 
     if (!this._opBeforeFixups) {
-      this._opBeforeFixups = this.op.create ?
-        {data: util.clone(this.op.create.data)} :
-        {op: util.clone(this.op.op)};
+      this._opBeforeFixups = (this.op as CreateOp).create ?
+        {data: util.clone((this.op as CreateOp).create.data)} :
+        {op: util.clone((this.op as EditOp).op)};
     }
 
-    if (this.op.create) this.op.create.data = type.apply(this.op.create.data, op);
-    else this.op.op = type.compose(this.op.op, op);
+    if (
+      (this.op as CreateOp).create
+    ) (this.op as CreateOp).create.data = type.apply((this.op as CreateOp).create.data, op);
+    else (this.op as EditOp).op = type.compose((this.op as EditOp).op, op);
 
     var fixupOp = {
       src: this.op.src,
@@ -168,7 +170,7 @@ class SubmitRequest {
       if (opError) return callback(opError);
 
       if (op.v == null) {
-        if (op.create && snapshot.type && op.src) {
+        if ((op as CreateOp).create && snapshot.type && op.src) {
           // If the document was already created by another op, we will return a
           // 'Document already exists' error in response and fail to submit this
           // op. However, this could also happen in the case that the op was
@@ -221,8 +223,8 @@ class SubmitRequest {
 
         var skipNoOp = backend.doNotCommitNoOps &&
           protocol.checkAtLeast(request.agent.protocol, '1.2') &&
-          request.op.op &&
-          request.op.op.length === 0;
+          (request.op as EditOp).op &&
+          (request.op as EditOp).op.length === 0;
 
         if (skipNoOp) {
           // The op is a no-op, either because it was submitted as such, or - more
@@ -271,7 +273,7 @@ class SubmitRequest {
     backend.trigger(backend.MIDDLEWARE_ACTIONS.commit, this.agent, this, function(err) {
       if (err) return callback(err);
       if (request._fixupOps.length) request.op.m.fixup = request._fixupOps;
-      if (request.op.create) {
+      if ((request.op as CreateOp).create) {
         // When we create the snapshot, we store a pointer to the op that created
         // it. This allows us to return OP_ALREADY_SUBMITTED errors when appropriate.
         request.snapshot!.m!._create = {
@@ -296,7 +298,7 @@ class SubmitRequest {
             return request.retry(callback);
           }
           if (!request.suppressPublish) {
-            var op = request.op;
+            var op: SubmitRequest['op'] & Pick<AnyOp, 'i'> = request.op;
             op.c = request.collection;
             op.d = request.id;
             op.m = undefined;
@@ -335,8 +337,8 @@ class SubmitRequest {
     this._fixupOps = [];
     delete this.op.m.fixup;
     if (!this._opBeforeFixups) return;
-    if (this.op.create) this.op.create.data = this._opBeforeFixups.data;
-    else this.op.op = this._opBeforeFixups.op;
+    if ((this.op as CreateOp).create) (this.op as CreateOp).create.data = this._opBeforeFixups.data;
+    else (this.op as EditOp).op = this._opBeforeFixups.op;
     this._opBeforeFixups = null;
   }
 
@@ -369,17 +371,17 @@ class SubmitRequest {
     this.op.m = {
       ts: this.start
     };
-    if (this.op.create) {
+    if ((this.op as CreateOp).create) {
       // Consistently store the full URI of the type, not just its short name
-      this.op.create.type = ot.normalizeType(this.op.create.type!)!;
+      (this.op as CreateOp).create.type = ot.normalizeType((this.op as CreateOp).create.type)!;
     }
   }
 
   _addSnapshotMeta() {
     var meta = this.snapshot!.m || (this.snapshot!.m = {} as SnapshotMeta);
-    if (this.op.create) {
+    if ((this.op as CreateOp).create) {
       meta.ctime = this.start;
-    } else if (this.op.del) {
+    } else if ((this.op as DeleteOp).del) {
       this.op.m.data = this.snapshot!.data;
     }
     meta.mtime = this.start;

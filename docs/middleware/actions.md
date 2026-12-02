@@ -209,6 +209,8 @@ This action has these additional `context` properties:
 > The snapshot
 
 `extra` -- Object
+> `undefined` if the op was submitted without one, such as through [`backend.submit()`]({{ site.baseurl }}{% link api/backend.md %}#submit)
+>
 > `extra.source` -- Object
 >> The submitted source when [`doc.submitSource`]({{ site.baseurl }}{% link api/doc.md %}#submitsource--boolean) is set to `true`
 

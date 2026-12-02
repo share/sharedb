@@ -1389,30 +1389,13 @@ namespace Backend {
       backend: Backend;
     }
 
-    export interface SubmitContext extends BaseContext {
-      index: string;
-      projection: ShareDB.ReadonlyProjection | undefined;
-      collection: string;
-      id: string;
-      op: CreateOp | DeleteOp | EditOp;
-      options: any;
-      start: number;
-      extra: {
-        source?: any;
-      };
-      custom: {[key: string]: any};
-      saveMilestoneSnapshot: boolean | null;
-      suppressPublish: boolean | null;
-      maxRetries: number | null;
-      retries: number;
-      snapshot: Snapshot | null;
-      ops: any[];
-      channels: string[] | null;
-    }
+    export interface SubmitContext extends BaseContext, Pick<
+      SubmitRequest,
+      'index' | 'projection' | 'collection' | 'id' | 'op' | 'options' | 'start' | 'extra' | 'custom' |
+      'saveMilestoneSnapshot' | 'suppressPublish' | 'maxRetries' | 'retries' | 'snapshot' | 'ops' | 'channels'
+    > {}
 
-    export interface ApplyContext extends SubmitContext {
-      $fixup(op: any): void;
-    }
+    export interface ApplyContext extends SubmitContext, Pick<SubmitRequest, '$fixup'> {}
 
     export type CommitContext = SubmitContext;
 
