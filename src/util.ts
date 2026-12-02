@@ -87,7 +87,7 @@ export function callEach(callbacks, error?) {
   return called;
 }
 
-export function callbackOrEmit(emitter, error, callback) {
+export function callbackOrEmit(emitter, error, callback?) {
   if (callback) return callback(error);
   if (error) emitter.emit('error', error);
 }

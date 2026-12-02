@@ -2,5 +2,7 @@ reporter: spec
 check-leaks: true
 recursive: true
 file: test/setup.js
+node-option:
+- enable-source-maps
 globals:
 - MessageChannel # Set/unset to test nextTick()

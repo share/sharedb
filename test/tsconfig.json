@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "node20",
+    "types": ["node", "mocha"],
+    "strict": true,
+    "noImplicitAny": false,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["**/*.ts", "**/*.mts"],
+  "exclude": ["types"]
+}
