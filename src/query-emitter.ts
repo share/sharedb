@@ -2,41 +2,51 @@ import arraydiff = require('arraydiff');
 import deepEqual = require('fast-deep-equal');
 import ShareDBError = require('./error');
 import util = require('./util');
+import type Agent = require('./agent');
+import type Backend = require('./backend');
+import type DB = require('./db');
+import type OpStream = require('./op-stream');
+import type {QueryDiff} from './message-actions';
+import type {CommittedOp} from './ot';
+import type {ProjectionFields, ReadonlyProjection, Rejection, Snapshot} from './sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
-class QueryEmitter {
-  backend;
-  agent;
-  db;
-  index;
-  query;
-  collection;
-  fields;
-  options;
-  snapshotProjection;
-  streams;
-  ids;
-  extra;
-  skipPoll;
-  canPollDoc;
-  pollDebounce;
-  pollInterval;
-  _polling;
-  _pendingPoll;
-  _pollDebounceId;
-  _pollIntervalId;
-  _defaultCallback;
+type PollCallback = (err?: Rejection | null) => void;
+type IdsDiff = Array<arraydiff.InsertDiff<string> | arraydiff.RemoveDiff | arraydiff.MoveDiff>;
 
-  constructor(request, streams, ids, extra?) {
+class QueryEmitter {
+  backend: Backend;
+  agent: Agent;
+  db: DB;
+  index: string;
+  query: any;
+  collection: string;
+  fields: Readonly<ProjectionFields> | undefined;
+  options: {[key: string]: any};
+  snapshotProjection: ReadonlyProjection | null;
+  streams: OpStream[];
+  ids: string[];
+  extra: unknown;
+  skipPoll: (collection: string, id: string, op: CommittedOp, query: any) => boolean;
+  canPollDoc: boolean;
+  pollDebounce: number;
+  pollInterval: number;
+  _polling: boolean;
+  _pendingPoll: Array<PollCallback | undefined> | null;
+  _pollDebounceId: ReturnType<typeof setTimeout> | null;
+  _pollIntervalId: ReturnType<typeof setTimeout> | null;
+  _defaultCallback: PollCallback | undefined;
+
+  constructor(request: Backend.middleware.QueryContext, streams: OpStream[], ids: string[], extra?: unknown) {
     this.backend = request.backend;
     this.agent = request.agent;
-    this.db = request.db;
+    this.db = request.db!;
     this.index = request.index;
     this.query = request.query;
     this.collection = request.collection;
     this.fields = request.fields;
-    this.options = request.options;
+    this.options = request.options!;
     this.snapshotProjection = request.snapshotProjection;
     this.streams = streams;
     this.ids = ids;
@@ -66,7 +76,7 @@ class QueryEmitter {
     };
 
     emitter.streams.forEach(function(stream) {
-      stream.on('data', function(data) {
+      stream.on('data', function(data: CommittedOp & {error?: Error}) {
         if (data.error) {
           return emitter.onError(data.error);
         }
@@ -82,27 +92,27 @@ class QueryEmitter {
   }
 
   destroy() {
-    clearTimeout(this._pollDebounceId);
-    clearTimeout(this._pollIntervalId);
+    clearTimeout(this._pollDebounceId!);
+    clearTimeout(this._pollIntervalId!);
 
-    var stream;
+    var stream: OpStream | undefined;
 
     while (stream = this.streams.pop()) {
       stream.destroy();
     }
   }
 
-  _emitTiming(action, start) {
+  _emitTiming(action: string, start: number) {
     this.backend.emit('timing', action, Date.now() - start, this);
   }
 
-  _update(op) {
+  _update(op: CommittedOp) {
     // Note that `op` should not be projected or sanitized yet. It's possible for
     // a query to filter on a field that's not in the projection. skipPoll checks
     // to see if an op could possibly affect a query, so it should get passed the
     // full op. The onOp listener function must call backend.sanitizeOp()
-    var id = op.d;
-    var pollCallback = this._defaultCallback;
+    var id = op.d!;
+    var pollCallback = this._defaultCallback!;
 
     // Check if the op's id matches the query before updating the query results
     // and send it through immediately if it does. The current snapshot
@@ -148,7 +158,7 @@ class QueryEmitter {
         return pollCallback();
       }
     } catch (err) {
-      return pollCallback(err);
+      return pollCallback(err as Error);
     }
     if (this.canPollDoc) {
       // We can query against only the document that was modified to see if the
@@ -183,7 +193,7 @@ class QueryEmitter {
     }
   }
 
-  queryPoll(callback?) {
+  queryPoll(callback?: PollCallback) {
     var emitter = this;
 
     // Only run a single polling check against mongo at a time per emitter. This
@@ -215,7 +225,7 @@ class QueryEmitter {
         emitter._flushPoll();
       }, this.pollDebounce);
     }
-    clearTimeout(this._pollIntervalId);
+    clearTimeout(this._pollIntervalId!);
 
     var start = Date.now();
     var pollOptions = util.shallowCopy(this.options);
@@ -238,7 +248,7 @@ class QueryEmitter {
           var snapshotOptions: any = {};
           snapshotOptions.agentCustom = emitter.agent.custom;
 
-          var _getSnapshotBulkCb = function(err, snapshotMap) {
+          var _getSnapshotBulkCb = function(err: Error | null, snapshotMap: {[id: string]: Snapshot}) {
             if (err) return emitter._finishPoll(err, callback, pending);
             var snapshots = emitter.backend._getSnapshotsFromMap(inserted, snapshotMap);
             var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;
@@ -258,7 +268,7 @@ class QueryEmitter {
           };
           emitter.db.getSnapshotBulk(emitter.collection, inserted, emitter.fields, snapshotOptions, _getSnapshotBulkCb);
         } else {
-          emitter.onDiff(idsDiff);
+          emitter.onDiff(idsDiff as Array<QueryDiff<never>>);
           emitter._finishPoll(err, callback, pending);
         }
       } else {
@@ -267,7 +277,11 @@ class QueryEmitter {
     });
   }
 
-  _finishPoll(err, callback, pending) {
+  _finishPoll(
+    err: Rejection | null | undefined,
+    callback: PollCallback | undefined,
+    pending: Array<PollCallback | undefined> | null
+  ) {
     this._polling = false;
     if (callback) callback(err);
     if (pending) {
@@ -279,7 +293,7 @@ class QueryEmitter {
     this._flushPoll();
   }
 
-  queryPollDoc(id, callback) {
+  queryPollDoc(id: string, callback: PollCallback) {
     var emitter = this;
     var start = Date.now();
     this.db.queryPollDoc(this.collection, id, this.query, this.options, function(err, matches) {
@@ -334,10 +348,10 @@ class QueryEmitter {
    * streams buffer emitted events until then. Diff events assume all messages
    * are received and applied in order, so it is critical that none are dropped.
    */
-  declare onError;
-  declare onDiff;
-  declare onExtra;
-  declare onOp;
+  declare onError: (err: Rejection) => void;
+  declare onDiff: (diff: Array<QueryDiff<Snapshot>>) => void;
+  declare onExtra: (extra: unknown) => void;
+  declare onOp: (op: CommittedOp) => void;
 
   static {
     QueryEmitter.prototype.onError =
@@ -354,8 +368,8 @@ class QueryEmitter {
 
 export = QueryEmitter;
 
-function getInserted(diff) {
-  var inserted: any[] = [];
+function getInserted(diff: IdsDiff) {
+  var inserted: string[] = [];
   for (var i = 0; i < diff.length; i++) {
     var item = diff[i];
     if (item instanceof arraydiff.InsertDiff) {
@@ -367,12 +381,12 @@ function getInserted(diff) {
   return inserted;
 }
 
-function mapDiff(idsDiff, snapshotMap) {
-  var diff: any[] = [];
+function mapDiff(idsDiff: IdsDiff, snapshotMap: {[id: string]: Snapshot}) {
+  var diff: Array<QueryDiff<Snapshot>> = [];
   for (var i = 0; i < idsDiff.length; i++) {
     var item = idsDiff[i];
     if (item instanceof arraydiff.InsertDiff) {
-      var values: any[] = [];
+      var values: Snapshot[] = [];
       for (var j = 0; j < item.values.length; j++) {
         var id = item.values[j];
         values.push(snapshotMap[id]);

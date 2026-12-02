@@ -9,9 +9,9 @@ export = MilestoneDB;
 
 class MilestoneDB {
   /** The interval at which milestone snapshots should be saved */
-  interval;
+  interval: number | undefined;
 
-  constructor(options?) {
+  constructor(options?: {interval?: number; [option: string]: unknown}) {
     emitter.EventEmitter.call(this);
 
     this.interval = options && options.interval;
@@ -83,15 +83,15 @@ class MilestoneDB {
     this._callBackOrEmitError(error, callback);
   }
 
-  _isValidVersion(version) {
+  _isValidVersion(version: number | null) {
     return util.isValidVersion(version);
   }
 
-  _isValidTimestamp(timestamp) {
+  _isValidTimestamp(timestamp: number | null) {
     return util.isValidTimestamp(timestamp);
   }
 
-  _callBackOrEmitError(error, callback) {
+  _callBackOrEmitError(error: Error, callback: ((error: Error) => void) | undefined) {
     if (callback) return util.nextTick(callback, error);
     this.emit('error', error);
   }

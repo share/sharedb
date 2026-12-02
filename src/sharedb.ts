@@ -255,7 +255,7 @@ export interface ServerResponseError extends ServerResponseSuccess {
 export interface Socket {
   readyState: number;
 
-  close(reason?: number): void;
+  close(reason?: number | string): void;
   send(data: any): void;
 
   onmessage: ((event: any) => void) | null;

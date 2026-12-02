@@ -9,9 +9,58 @@ import protocol = require('./protocol');
 import DocPresence = require('./client/presence/doc-presence');
 import type {Duplex} from 'stream';
 import type Backend = require('./backend');
-import type {JSONObject} from './sharedb';
+import type OpStream = require('./op-stream');
+import type QueryEmitter = require('./query-emitter');
+import type SubmitRequest = require('./submit-request');
+import type {
+  BulkRequest,
+  BulkResultData,
+  ClientMessage,
+  HandshakeRequest,
+  InitMessage,
+  OpMessage,
+  OpRequest,
+  PresenceSubmitRequest,
+  QueryDiff,
+  QueryRequest,
+  QueryRequestOptions,
+  QueryResultData,
+  QueryUpdate,
+  RemotePresenceRequest,
+  ServerMessage,
+  SnapshotData
+} from './message-actions';
+import type {CommittedOp} from './ot';
+import type {
+  BasicCallback,
+  ClientRequest,
+  ErrorObject,
+  JSONObject,
+  PresenceMessage,
+  Rejection,
+  Snapshot
+} from './sharedb';
+import type {RejectionCallback, ResultCallback, SnapshotMap} from './util';
 
 var ERROR_CODE = ShareDBError.CODES;
+
+type Reply = Backend.middleware.ReplyContext['reply'];
+type ReplyCallback = ResultCallback<Reply>;
+type StreamMap = {[collection: string]: {[id: string]: OpStream}};
+type StreamData = CommittedOp & {error?: Error};
+type AgentQueryOptions = QueryRequestOptions & {ids?: string[]; fetch?: string[]; fetchOps?: {[id: string]: number}};
+type PresenceRequestData = {ch: string; r: true; src: string};
+type PresenceChannelData = (PresenceMessage & {r?: undefined}) | PresenceRequestData;
+type OpAck = {src: string; seq: number; v: number | null; fixup?: SubmitRequest['_fixupOps']};
+type ClientOp = CreateOp | EditOp | DeleteOp;
+
+interface PendingPresenceBroadcast {
+  channel: string;
+  id: string;
+  pv: number;
+  retracted: boolean;
+  superseded: boolean;
+}
 
 /**
  * Agent deserializes the wire protocol messages received from the stream and
@@ -41,23 +90,23 @@ class Agent<TCustom = any> {
    * We need to track which documents are subscribed by the client. This is a
    * map of collection -> id -> stream
    */
-  subscribedDocs;
+  subscribedDocs: StreamMap;
 
   /** Map from queryId -> emitter */
-  subscribedQueries;
+  subscribedQueries: {[queryId: string]: QueryEmitter};
 
   /**
    * Track which documents are subscribed to presence by the client. This is a
    * map of channel -> stream
    */
-  subscribedPresences;
+  subscribedPresences: {[channel: string]: OpStream};
 
   /**
    * Highest seq received for a subscription request. Any seq lower than this
    * value is stale, and should be ignored. Used for keeping the subscription
    * state in sync with the client's desired state. Map of channel -> seq
    */
-  presenceSubscriptionSeq;
+  presenceSubscriptionSeq: {[channel: string]: number};
 
   /**
    * Keep track of the last request that has been sent by each local presence
@@ -66,24 +115,24 @@ class Agent<TCustom = any> {
    * been replaced here by the time it would be published isn't sent. This
    * is a map of channel -> id -> request
    */
-  presenceRequests;
+  presenceRequests: {[channel: string]: {[presenceId: string]: PresenceMessage}};
 
   /**
    * Keep track of the latest known Doc version, so that we can avoid fetching
    * ops to transform presence if not needed
    */
-  latestDocVersionStreams;
+  latestDocVersionStreams: StreamMap;
 
-  latestDocVersions;
+  latestDocVersions: {[collection: string]: {[id: string]: number}};
 
   /**
    * Every doc, doc version and presence stream this agent holds, so that
    * _cleanup() destroys them even if they've gone missing from their own map.
    * Map of key -> stream
    */
-  _streams;
+  _streams: {[key: string]: OpStream};
 
-  _nextStreamKey;
+  _nextStreamKey: number;
 
   /**
    * Presence broadcasts still in their doc version lookup or receivePresence
@@ -91,13 +140,13 @@ class Agent<TCustom = any> {
    * leave from the client that gets through middleware flags its own older
    * ones to be dropped
    */
-  _pendingPresenceBroadcasts;
+  _pendingPresenceBroadcasts: PendingPresenceBroadcast[];
 
   /**
    * We need to track this manually to make sure we don't reply to messages
    * after the stream was closed.
    */
-  closed;
+  closed: boolean;
 
   /**
    * For custom use in middleware. The agent is a convenient place to cache
@@ -112,11 +161,11 @@ class Agent<TCustom = any> {
    * The first message received over the connection. Stored to warn if messages
    * are being sent before the handshake.
    */
-  _firstReceivedMessage;
+  _firstReceivedMessage: ClientMessage | null;
 
-  _handshakeReceived;
+  _handshakeReceived: boolean;
 
-  constructor(backend, stream) {
+  constructor(backend: Backend, stream: Duplex) {
     this.backend = backend;
     this.stream = stream;
 
@@ -152,9 +201,9 @@ class Agent<TCustom = any> {
   }
 
   /** Close the agent with the client. */
-  close(err) {
+  close(err?: Rejection) {
     if (err) {
-      logger.warn('Agent closed due to error', this._src(), err.stack || err);
+      logger.warn('Agent closed due to error', this._src(), (err as Error).stack || err);
     }
     if (this.closed) return;
     // This will end the writable stream and emit 'finish'
@@ -189,7 +238,7 @@ class Agent<TCustom = any> {
     this.subscribedQueries = Object.create(null);
   }
 
-  _trackStream(stream) {
+  _trackStream(stream: OpStream) {
     if (stream.open === false) return;
     var streams = this._streams;
     var key = this._nextStreamKey++;
@@ -203,7 +252,7 @@ class Agent<TCustom = any> {
    * Passes operation data received on stream to the agent stream via
    * _sendOp()
    */
-  _subscribeToStream(collection, id, stream) {
+  _subscribeToStream(collection: string, id: string, stream: OpStream) {
     var agent = this;
     this._subscribeMapToStream(this.subscribedDocs, collection, id, stream, function(data) {
       if (data.error) {
@@ -217,7 +266,13 @@ class Agent<TCustom = any> {
     });
   }
 
-  _subscribeMapToStream(map, collection, id, stream, dataHandler) {
+  _subscribeMapToStream(
+    map: StreamMap,
+    collection: string,
+    id: string,
+    stream: OpStream,
+    dataHandler: (data: StreamData) => void
+  ) {
     if (this.closed) return stream.destroy();
     this._trackStream(stream);
 
@@ -239,7 +294,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _subscribeToPresenceStream(channel, stream) {
+  _subscribeToPresenceStream(channel: string, stream: OpStream) {
     if (this.closed) return stream.destroy();
     this._trackStream(stream);
     var agent = this;
@@ -248,7 +303,7 @@ class Agent<TCustom = any> {
     if (previous) previous.destroy();
     this.subscribedPresences[channel] = stream;
 
-    stream.on('data', function(data) {
+    stream.on('data', function(data: PresenceChannelData & {error?: Error}) {
       if (data.error) {
         logger.error('Presence subscription stream error', channel, data.error);
         return;
@@ -264,7 +319,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _retractPresences(channel) {
+  _retractPresences(channel: string) {
     var pendingBroadcasts = this._pendingPresenceBroadcasts;
     for (var i = 0; i < pendingBroadcasts.length; i++) {
       if (pendingBroadcasts[i].channel === channel) pendingBroadcasts[i].retracted = true;
@@ -280,7 +335,7 @@ class Agent<TCustom = any> {
     delete this.presenceRequests[channel];
   }
 
-  _broadcastLeave(presence, callback?) {
+  _broadcastLeave(presence: PresenceMessage, callback?: ResultCallback<PresenceMessage>) {
     var agent = this;
     presence.p = null;
     this._broadcastPresence(presence, [], function(error, result) {
@@ -289,26 +344,28 @@ class Agent<TCustom = any> {
     });
   }
 
-  _subscribeToQuery(emitter, queryId, collection, query) {
+  _subscribeToQuery(emitter: QueryEmitter, queryId: number, collection: string, query: any) {
     var previous = this.subscribedQueries[queryId];
     if (previous) previous.destroy();
     this.subscribedQueries[queryId] = emitter;
 
     var agent = this;
     emitter.onExtra = function(extra) {
-      agent.send({a: ACTIONS.queryUpdate, id: queryId, extra: extra});
+      agent.send({a: ACTIONS.queryUpdate, id: queryId, extra: extra} satisfies QueryUpdate);
     };
 
-    emitter.onDiff = function(diff) {
+    emitter.onDiff = function(diff: Array<QueryDiff<Snapshot | QueryResultData>>) {
       for (var i = 0; i < diff.length; i++) {
         var item = diff[i];
         if (item.type === 'insert') {
-          item.values = getResultsData(item.values);
+          item.values = getResultsData(item.values as Snapshot[]);
         }
       }
       // Consider stripping the collection out of the data we send here
       // if it matches the query's collection.
-      agent.send({a: ACTIONS.queryUpdate, id: queryId, diff: diff});
+      agent.send(
+        {a: ACTIONS.queryUpdate, id: queryId, diff: diff as Array<QueryDiff<QueryResultData>>} satisfies QueryUpdate
+      );
     };
 
     emitter.onError = function(err) {
@@ -319,14 +376,14 @@ class Agent<TCustom = any> {
     };
 
     emitter.onOp = function(op) {
-      var id = op.d;
+      var id = op.d!;
       agent._onOp(collection, id, op);
     };
 
     emitter._open();
   }
 
-  _onOp(collection, id, op) {
+  _onOp(collection: string, id: string, op: CommittedOp) {
     if (this._isOwnOp(collection, op)) return;
     if (this._isOpFromCollidingChannel(collection, id, op)) return;
 
@@ -356,20 +413,20 @@ class Agent<TCustom = any> {
     });
   }
 
-  _isOwnOp(collection, op) {
+  _isOwnOp(collection: string, op: CommittedOp) {
     // Detect ops from this client on the same projection. Since the client sent
     // these in, the submit reply will be sufficient and we can silently ignore
     // them in the streams for subscribed documents or queries
     return (this._src() === op.src) && (collection === (op.i || op.c));
   }
 
-  _isOpFromCollidingChannel(collection, id, op) {
+  _isOpFromCollidingChannel(collection: string, id: string, op: CommittedOp) {
     var projection = this.backend.projections[collection];
     var target = (projection) ? projection.target : collection;
     return op.c !== target || op.d !== id;
   }
 
-  send(message: JSONObject): void {
+  send(message: JSONObject | ServerMessage): void {
     // Quietly drop replies if the stream was closed
     if (this.closed) return;
 
@@ -377,8 +434,8 @@ class Agent<TCustom = any> {
     this.stream.write(message);
   }
 
-  _sendOp(collection, id, op) {
-    var message: any = {
+  _sendOp(collection: string, id: string, op: CommittedOp) {
+    var message: OpMessage = {
       a: ACTIONS.op,
       c: collection,
       d: id,
@@ -393,20 +450,20 @@ class Agent<TCustom = any> {
     this.send(message);
   }
 
-  _sendOps(collection, id, ops) {
+  _sendOps(collection: string, id: string, ops: CommittedOp[]) {
     for (var i = 0; i < ops.length; i++) {
       this._sendOp(collection, id, ops[i]);
     }
   }
 
-  _sendOpsBulk(collection, opsMap) {
+  _sendOpsBulk(collection: string, opsMap: {[id: string]: CommittedOp[]}) {
     for (var id in opsMap) {
       var ops = opsMap[id];
       this._sendOps(collection, id, ops);
     }
   }
 
-  _reply(request, err, message) {
+  _reply(request: ClientRequest, err: Rejection | null | undefined, message?: Reply) {
     var agent = this;
     var backend = agent.backend;
     if (err) {
@@ -443,7 +500,7 @@ class Agent<TCustom = any> {
     if (!this.stream.isServer) this.backend.remoteAgentsCount++;
 
     var agent = this;
-    this.stream.on('data', function(chunk) {
+    this.stream.on('data', function(chunk: ClientRequest) {
       if (agent.closed) return;
 
       if (typeof chunk !== 'object') {
@@ -453,11 +510,11 @@ class Agent<TCustom = any> {
 
       var request = {data: chunk};
       agent.backend.trigger(agent.backend.MIDDLEWARE_ACTIONS.receive, agent, request, function(err) {
-        var callback = function(err, message?) {
+        var callback = function(err?: Rejection | null, message?: Reply) {
           agent._reply(request.data, err, message);
         };
         if (err) return callback(err);
-        agent._handleMessage(request.data, callback);
+        agent._handleMessage(request.data as ClientMessage, callback);
       });
     });
 
@@ -467,7 +524,7 @@ class Agent<TCustom = any> {
   }
 
   /** Check a request to see if its valid. Returns an error if there's a problem. */
-  _checkRequest(request) {
+  _checkRequest(request: ClientRequest) {
     if (
       request.a === ACTIONS.queryFetch ||
       request.a === ACTIONS.querySubscribe ||
@@ -522,7 +579,7 @@ class Agent<TCustom = any> {
   }
 
   /** Handle an incoming message from the client */
-  _handleMessage(request, callback) {
+  _handleMessage(request: ClientMessage, callback: ReplyCallback) {
     try {
       var errMessage = this._checkRequest(request);
       if (errMessage) return callback(new ShareDBError(ERROR_CODE.ERR_MESSAGE_BADLY_FORMED, errMessage));
@@ -544,7 +601,7 @@ class Agent<TCustom = any> {
         case ACTIONS.bulkSubscribe:
           return this._subscribeBulk(request.c, request.b, callback);
         case ACTIONS.bulkUnsubscribe:
-          return this._unsubscribeBulk(request.c, request.b, callback);
+          return this._unsubscribeBulk(request.c, request.b as string[], callback);
         case ACTIONS.fetch:
           return this._fetch(request.c, request.d, request.v, callback);
         case ACTIONS.subscribe:
@@ -590,23 +647,29 @@ class Agent<TCustom = any> {
           callback(new ShareDBError(ERROR_CODE.ERR_MESSAGE_BADLY_FORMED, 'Invalid or unknown message'));
       }
     } catch (err) {
-      callback(err);
+      callback(err as Error);
     }
   }
 
-  _queryFetch(queryId, collection, query, options, callback) {
+  _queryFetch(queryId: number, collection: string, query: any, options: AgentQueryOptions, callback: ReplyCallback) {
     // Fetch the results of a query once
     this.backend.queryFetch(this, collection, query, options, function(err, results, extra) {
       if (err) return callback(err);
       var message = {
-        data: getResultsData(results),
+        data: getResultsData(results!),
         extra: extra
       };
       callback(null, message);
     });
   }
 
-  _querySubscribe(queryId, collection, query, options, callback) {
+  _querySubscribe(
+    queryId: number,
+    collection: string,
+    query: any,
+    options: AgentQueryOptions,
+    callback: ReplyCallback
+  ) {
     // Subscribe to a query. The client is sent the query results and its
     // notified whenever there's a change
     var agent = this;
@@ -614,19 +677,19 @@ class Agent<TCustom = any> {
       if (err) return callback(err);
       agent._fetchKnownResults(collection, options, function(err, message) {
         if (err) {
-          emitter.destroy();
+          emitter!.destroy();
           return callback(err);
         }
-        if (agent.closed) return emitter.destroy();
+        if (agent.closed) return emitter!.destroy();
 
-        agent._subscribeToQuery(emitter, queryId, collection, query);
+        agent._subscribeToQuery(emitter!, queryId, collection, query);
         if (results) return callback(null, {data: getResultsData(results), extra: extra});
         // No results are returned when ids are passed in as an option. Instead,
         // want to re-poll the entire query once we've established listeners to
         // emit any diff in results
-        emitter.queryPoll(function(err) {
+        emitter!.queryPoll(function(err) {
           if (err) {
-            emitter.destroy();
+            emitter!.destroy();
             if (agent.subscribedQueries[queryId] === emitter) delete agent.subscribedQueries[queryId];
           }
           callback(err, message);
@@ -635,15 +698,15 @@ class Agent<TCustom = any> {
     });
   }
 
-  _fetchKnownResults(collection, options, callback) {
+  _fetchKnownResults(collection: string, options: AgentQueryOptions, callback: ResultCallback<Reply>) {
     var agent = this;
-    async.parallel({
+    async.parallel<Reply, Rejection>({
       snapshots: function(cb) {
         if (!options.fetch) return cb();
         agent.backend.fetchBulk(agent, collection, options.fetch, function(err, snapshotMap) {
           if (err) return cb(err);
-          if (hasRejectedSnapshot(snapshotMap)) return cb(new ShareDBError(ERROR_CODE.ERR_SNAPSHOT_READS_REJECTED));
-          cb(null, getMapResult(snapshotMap));
+          if (hasRejectedSnapshot(snapshotMap!)) return cb(new ShareDBError(ERROR_CODE.ERR_SNAPSHOT_READS_REJECTED));
+          cb(null, getMapResult(snapshotMap!));
         });
       },
       ops: function(cb) {
@@ -657,7 +720,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _pingPong(callback) {
+  _pingPong(callback: ReplyCallback) {
     var error = null;
     var message = {
       a: ACTIONS.pingPong
@@ -665,7 +728,7 @@ class Agent<TCustom = any> {
     callback(error, message);
   }
 
-  _queryUnsubscribe(queryId, callback) {
+  _queryUnsubscribe(queryId: number, callback: ReplyCallback) {
     var emitter = this.subscribedQueries[queryId];
     if (emitter) {
       emitter.destroy();
@@ -674,12 +737,12 @@ class Agent<TCustom = any> {
     util.nextTick(callback);
   }
 
-  _fetch(collection, id, version, callback) {
+  _fetch(collection: string, id: string, version: number | null | undefined, callback: ReplyCallback) {
     if (version == null) {
       // Fetch a snapshot
       this.backend.fetch(this, collection, id, function(err, snapshot) {
         if (err) return callback(err);
-        callback(null, {data: getSnapshotData(snapshot)});
+        callback(null, {data: getSnapshotData(snapshot!)});
       });
     } else {
       // It says fetch on the tin, but if a version is specified the client
@@ -688,7 +751,7 @@ class Agent<TCustom = any> {
     }
   }
 
-  _fetchOps(collection, id, version, callback) {
+  _fetchOps(collection: string, id: string, version: number, callback: ReplyCallback) {
     var agent = this;
     this.backend.getOps(this, collection, id, version, null, function(err, ops) {
       if (err) return callback(err);
@@ -697,7 +760,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _fetchBulk(collection, versions, callback) {
+  _fetchBulk(collection: string, versions: BulkRequest['b'], callback: ReplyCallback) {
     if (Array.isArray(versions)) {
       this.backend.fetchBulk(this, collection, versions, function(err, snapshotMap) {
         if (err) {
@@ -715,7 +778,7 @@ class Agent<TCustom = any> {
     }
   }
 
-  _fetchBulkOps(collection, versions, callback) {
+  _fetchBulkOps(collection: string, versions: {[id: string]: number}, callback: ReplyCallback) {
     var agent = this;
     this.backend.getOpsBulk(this, collection, versions, null, function(err, opsMap) {
       if (err) return callback(err);
@@ -724,7 +787,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _subscribe(collection, id, version, callback) {
+  _subscribe(collection: string, id: string, version: number | null | undefined, callback: ReplyCallback) {
     // If the version is specified, catch the client up by sending all ops
     // since the specified version
     var agent = this;
@@ -740,7 +803,7 @@ class Agent<TCustom = any> {
       // possible that some ops may be duplicates. Clients should ignore any
       // duplicate ops they may receive. This will flush ops already queued and
       // subscribe to ongoing ops from the stream
-      agent._subscribeToStream(collection, id, stream);
+      agent._subscribeToStream(collection, id, stream!);
       // Snapshot is returned only when subscribing from a null version.
       // Otherwise, ops will have been pushed into the stream
       if (snapshot) {
@@ -751,7 +814,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _subscribeBulk(collection, versions, callback) {
+  _subscribeBulk(collection: string, versions: BulkRequest['b'], callback: ReplyCallback) {
     // See _subscribe() above. This function's logic should match but in bulk
     var agent = this;
     this.backend.subscribeBulk(this, collection, versions, function(err, streams, snapshotMap, opsMap) {
@@ -762,7 +825,7 @@ class Agent<TCustom = any> {
         agent._sendOpsBulk(collection, opsMap);
       }
       for (var id in streams) {
-        agent._subscribeToStream(collection, id, streams[id]);
+        agent._subscribeToStream(collection, id, streams![id]);
       }
       if (snapshotMap) {
         var result = getMapResult(snapshotMap);
@@ -773,7 +836,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _unsubscribe(collection, id, callback) {
+  _unsubscribe(collection: string, id: string, callback: ReplyCallback) {
     // Unsubscribe from the specified document. This cancels the active
     // stream or an inflight subscribing state
     var docs = this.subscribedDocs[collection];
@@ -782,7 +845,7 @@ class Agent<TCustom = any> {
     util.nextTick(callback);
   }
 
-  _unsubscribeBulk(collection, ids, callback) {
+  _unsubscribeBulk(collection: string, ids: string[], callback: ReplyCallback) {
     var docs = this.subscribedDocs[collection];
     if (!docs) return util.nextTick(callback);
     for (var i = 0; i < ids.length; i++) {
@@ -793,11 +856,11 @@ class Agent<TCustom = any> {
     util.nextTick(callback);
   }
 
-  _submit(collection, id, op, callback) {
+  _submit(collection: string, id: string, op: ClientOp, callback: ReplyCallback) {
     var agent = this;
-    this.backend.submit(this, collection, id, op, null, function(err, ops, request) {
+    this.backend.submit(this, collection, id, op as SubmitRequest['op'], null, function(err, ops, request) {
       // Message to acknowledge the op was successfully submitted
-      var ack = {src: op.src, seq: op.seq, v: op.v};
+      var ack: OpAck = {src: op.src, seq: op.seq, v: op.v};
       if (request._fixupOps.length) ack[ACTIONS.fixup] = request._fixupOps;
       if (err) {
         // Occasional 'Op already submitted' errors are expected to happen as
@@ -813,21 +876,21 @@ class Agent<TCustom = any> {
     });
   }
 
-  _fetchSnapshot(collection, id, version, callback) {
+  _fetchSnapshot(collection: string, id: string, version: number | null, callback: ReplyCallback) {
     this.backend.fetchSnapshot(this, collection, id, version, callback);
   }
 
-  _fetchSnapshotByTimestamp(collection, id, timestamp, callback) {
+  _fetchSnapshotByTimestamp(collection: string, id: string, timestamp: number | null, callback: ReplyCallback) {
     this.backend.fetchSnapshotByTimestamp(this, collection, id, timestamp, callback);
   }
 
-  _initMessage(action) {
+  _initMessage(action: InitMessage['a']) {
     return {
       a: action,
       protocol: protocol.major,
       protocolMinor: protocol.minor,
       id: this._src(),
-      type: types.defaultType.uri!
+      type: types.defaultType.uri
     };
   }
 
@@ -835,7 +898,11 @@ class Agent<TCustom = any> {
     return this.src || this.clientId;
   }
 
-  _broadcastPresence(presence, supersededBroadcasts, callback) {
+  _broadcastPresence(
+    presence: PresenceMessage,
+    supersededBroadcasts: PendingPresenceBroadcast[],
+    callback: ResultCallback<PresenceMessage>
+  ) {
     var agent = this;
     var backend = this.backend;
     var leaving = presence.p === null;
@@ -887,8 +954,8 @@ class Agent<TCustom = any> {
             }
             var replaced = util.dig(agent.presenceRequests, presence.ch, presence.id) !== presence;
             if (replaced && !leaving) return callback(null, transformedPresence);
-            var channel = agent._getPresenceChannel(transformedPresence.ch);
-            agent.backend.pubsub.publish([channel], transformedPresence, function(error) {
+            var channel = agent._getPresenceChannel(transformedPresence!.ch);
+            agent.backend.pubsub.publish([channel], transformedPresence!, function(error) {
               if (error) return callback(error);
               backend.emit('timing', 'presence.broadcast', Date.now() - start, context);
               callback(null, transformedPresence);
@@ -898,25 +965,29 @@ class Agent<TCustom = any> {
     });
   }
 
-  _withdrawPresenceRequest(requests, presence, previousRequest) {
+  _withdrawPresenceRequest(
+    requests: {[presenceId: string]: PresenceMessage},
+    presence: PresenceMessage,
+    previousRequest: PresenceMessage | undefined
+  ) {
     if (requests[presence.id] !== presence) return;
     if (previousRequest) requests[presence.id] = previousRequest;
     else presence.p = null;
   }
 
-  _addPendingPresenceBroadcast(presence) {
+  _addPendingPresenceBroadcast(presence: PresenceMessage) {
     var broadcast = {channel: presence.ch, id: presence.id, pv: presence.pv, retracted: false, superseded: false};
     this._pendingPresenceBroadcasts.push(broadcast);
     return broadcast;
   }
 
-  _removePendingPresenceBroadcast(broadcast) {
+  _removePendingPresenceBroadcast(broadcast: PendingPresenceBroadcast) {
     var index = this._pendingPresenceBroadcasts.indexOf(broadcast);
     if (index !== -1) this._pendingPresenceBroadcasts.splice(index, 1);
   }
 
-  _olderPendingPresenceBroadcasts(presence) {
-    var olderBroadcasts: any[] = [];
+  _olderPendingPresenceBroadcasts(presence: PresenceMessage) {
+    var olderBroadcasts: PendingPresenceBroadcast[] = [];
     var pendingBroadcasts = this._pendingPresenceBroadcasts;
     for (var i = 0; i < pendingBroadcasts.length; i++) {
       var broadcast = pendingBroadcasts[i];
@@ -926,7 +997,7 @@ class Agent<TCustom = any> {
     return olderBroadcasts;
   }
 
-  _subscribeDocVersion(collection, id, callback) {
+  _subscribeDocVersion(collection: string | undefined, id: string | undefined, callback: RejectionCallback) {
     if (!collection || !id) return callback();
 
     var latestDocVersions = this.latestDocVersions;
@@ -938,9 +1009,9 @@ class Agent<TCustom = any> {
       if (error) return callback(error);
 
       var versions = latestDocVersions[collection] || (latestDocVersions[collection] = Object.create(null));
-      versions[id] = snapshot.v;
+      versions[id] = snapshot!.v;
 
-      agent._subscribeMapToStream(agent.latestDocVersionStreams, collection, id, stream, function(op) {
+      agent._subscribeMapToStream(agent.latestDocVersionStreams, collection, id, stream!, function(op) {
         if (agent._isOpFromCollidingChannel(collection, id, op)) return;
         // op.v behind snapshot.v by 1
         latestDocVersions[collection][id] = op.v + 1;
@@ -950,14 +1021,14 @@ class Agent<TCustom = any> {
     });
   }
 
-  _unsubscribeDocVersion(collection, id, callback) {
+  _unsubscribeDocVersion(collection: string | undefined, id: string | undefined, callback: RejectionCallback) {
     var stream = util.dig(this.latestDocVersionStreams, collection, id);
     if (stream) stream.destroy();
     util.digAndRemove(this.latestDocVersions, collection, id);
     util.nextTick(callback);
   }
 
-  _createPresence(request) {
+  _createPresence(request: PresenceSubmitRequest): PresenceMessage {
     return {
       a: ACTIONS.presence,
       ch: request.ch,
@@ -973,10 +1044,10 @@ class Agent<TCustom = any> {
     };
   }
 
-  _subscribePresence(channel, seq, cb) {
+  _subscribePresence(channel: string, seq: number, cb: ReplyCallback) {
     var agent = this;
 
-    function callback(error?) {
+    function callback(error?: Rejection | null) {
       cb(error, {ch: channel, seq: seq});
     }
 
@@ -1001,7 +1072,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _unsubscribePresence(channel, seq, callback) {
+  _unsubscribePresence(channel: string, seq: number, callback: ReplyCallback) {
     this.presenceSubscriptionSeq[channel] = seq;
     var stream = this.subscribedPresences[channel];
     if (stream) stream.destroy();
@@ -1010,19 +1081,19 @@ class Agent<TCustom = any> {
     callback(null, {ch: channel, seq: seq});
   }
 
-  _getPresenceChannel(channel) {
+  _getPresenceChannel(channel: string) {
     return '$presence.' + channel;
   }
 
-  _requestPresence(channel, callback) {
+  _requestPresence(channel: string, callback: BasicCallback) {
     var presenceChannel = this._getPresenceChannel(channel);
     this.backend.pubsub.publish([presenceChannel], {ch: channel, r: true, src: this.clientId}, callback);
   }
 
-  _handlePresenceData(presence) {
+  _handlePresenceData(presence: PresenceChannelData) {
     if (presence.src === this._src()) return;
 
-    if (presence.r) return this.send({a: ACTIONS.presenceRequest, ch: presence.ch});
+    if (presence.r) return this.send({a: ACTIONS.presenceRequest, ch: presence.ch} satisfies RemotePresenceRequest);
 
     var backend = this.backend;
     var context = {
@@ -1040,7 +1111,7 @@ class Agent<TCustom = any> {
     });
   }
 
-  _checkFirstMessage(request) {
+  _checkFirstMessage(request: ClientMessage) {
     if (this._handshakeReceived) return;
     if (!this._firstReceivedMessage) this._firstReceivedMessage = request;
 
@@ -1054,7 +1125,7 @@ class Agent<TCustom = any> {
     }
   }
 
-  _setProtocol(request) {
+  _setProtocol(request: HandshakeRequest) {
     this.protocol.major = request.protocol;
     this.protocol.minor = request.protocolMinor;
   }
@@ -1062,13 +1133,13 @@ class Agent<TCustom = any> {
 
 export = Agent;
 
-function isPresenceOrRequestFor(channel, data) {
+function isPresenceOrRequestFor(channel: string, data: {a?: unknown; r?: unknown; ch?: unknown}) {
   var isPresence = data.a === ACTIONS.presence;
   var isPresenceRequest = !!data.r;
   return (isPresence || isPresenceRequest) && data.ch === channel;
 }
 
-function getReplyErrorObject(err) {
+function getReplyErrorObject(err: string | (ErrorObject & {stack?: string})): ErrorObject {
   if (typeof err === 'string') {
     return {
       code: ERROR_CODE.ERR_UNKNOWN_ERROR,
@@ -1085,19 +1156,19 @@ function getReplyErrorObject(err) {
   }
 }
 
-function isInvalidName(name) {
+function isInvalidName(name: unknown) {
   return typeof name !== 'string' || util.isDangerousProperty(name);
 }
 
-function isInvalidVersion(version) {
+function isInvalidVersion(version: unknown) {
   return version != null && (typeof version !== 'number' || version < 0);
 }
 
-function isInvalidProtocol(value) {
+function isInvalidProtocol(value: unknown) {
   return value != null && typeof value !== 'number' && typeof value !== 'string';
 }
 
-function checkBulkData(data) {
+function checkBulkData(data: unknown) {
   if (!data || typeof data !== 'object') return 'Invalid bulk subscribe data';
   if (Array.isArray(data)) {
     if (data.some(isInvalidName)) return 'Invalid id';
@@ -1105,11 +1176,11 @@ function checkBulkData(data) {
   }
   for (var id in data) {
     if (isInvalidName(id)) return 'Invalid id';
-    if (isInvalidVersion(data[id])) return 'Invalid version';
+    if (isInvalidVersion((data as {[id: string]: unknown})[id])) return 'Invalid version';
   }
 }
 
-function checkQueryResults(results) {
+function checkQueryResults(results: unknown) {
   if (!Array.isArray(results)) return 'Invalid query results';
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
@@ -1121,19 +1192,19 @@ function checkQueryResults(results) {
   }
 }
 
-function isDocPresence(request) {
+function isDocPresence(request: ClientRequest) {
   return request.c != null || request.d != null;
 }
 
-function matchesDocPresenceChannel(request) {
+function matchesDocPresenceChannel(request: ClientRequest) {
   return !!request.c && !!request.d && request.ch === DocPresence.channel(request.c, request.d);
 }
 
-function getQueryOptions(request) {
+function getQueryOptions(request: QueryRequest) {
   var results = request.r;
-  var ids;
-  var fetch;
-  var fetchOps;
+  var ids: string[] | undefined;
+  var fetch: string[] | undefined;
+  var fetchOps: {[id: string]: number} | undefined;
   if (results) {
     ids = [];
     for (var i = 0; i < results.length; i++) {
@@ -1148,12 +1219,12 @@ function getQueryOptions(request) {
           fetch = [id];
         }
       } else {
-        if (!fetchOps) fetchOps = Object.create(null);
+        if (!fetchOps) fetchOps = Object.create(null) as {[id: string]: number};
         fetchOps[id] = version;
       }
     }
   }
-  var options = request.o || {};
+  var options: AgentQueryOptions = request.o || {};
   delete options.fields;
   delete options.pollInterval;
   delete options.pollDebounce;
@@ -1163,19 +1234,19 @@ function getQueryOptions(request) {
   return options;
 }
 
-function getResultsData(results) {
-  var items: any[] = [];
+function getResultsData(results: Snapshot[]) {
+  var items: QueryResultData[] = [];
   for (var i = 0; i < results.length; i++) {
     var result = results[i];
-    var item = getSnapshotData(result);
+    var item = getSnapshotData(result) as QueryResultData;
     item.d = result.id;
     items.push(item);
   }
   return items;
 }
 
-function getMapResult(snapshotMap) {
-  var data = Object.create(null);
+function getMapResult(snapshotMap: SnapshotMap) {
+  var data: {[id: string]: BulkResultData} = Object.create(null);
   for (var id in snapshotMap) {
     var mapValue = snapshotMap[id];
     // fetchBulk / subscribeBulk map data can have either a Snapshot or an object
@@ -1184,31 +1255,31 @@ function getMapResult(snapshotMap) {
       // Transform errors to serialization-friendly objects.
       data[id] = {error: getReplyErrorObject(mapValue.error)};
     } else {
-      data[id] = getSnapshotData(mapValue);
+      data[id] = getSnapshotData(mapValue as Snapshot);
     }
   }
   return {data: data};
 }
 
-function hasRejectedSnapshot(snapshotMap) {
+function hasRejectedSnapshot(snapshotMap: SnapshotMap) {
   for (var id in snapshotMap) {
     if (snapshotMap[id].error) return true;
   }
   return false;
 }
 
-function getSnapshotData(snapshot) {
-  var data: any = {
+function getSnapshotData(snapshot: Snapshot) {
+  var data: SnapshotData = {
     v: snapshot.v,
     data: snapshot.data
   };
-  if (types.defaultType !== types.map[snapshot.type]) {
+  if (types.defaultType !== types.map[snapshot.type!]) {
     data.type = snapshot.type;
   }
   return data;
 }
 
-function createClientOp(request, clientId) {
+function createClientOp(request: OpRequest, clientId: string) {
   // src can be provided if it is not the same as the current agent,
   // such as a resubmission after a reconnect, but it usually isn't needed
   var src = request.src || clientId;
@@ -1220,16 +1291,25 @@ function createClientOp(request, clientId) {
 }
 
 class CreateOp {
-  src;
-  seq;
-  v;
-  create;
-  c;
-  d;
-  m;
-  x;
+  src: string;
+  seq: number;
+  v: number | null;
+  create: NonNullable<OpRequest['create']>;
+  c: string | undefined;
+  d: string | undefined;
+  m: unknown;
+  x: OpRequest['x'];
 
-  constructor(src, seq, v, create, x, c?, d?, m?) {
+  constructor(
+    src: string,
+    seq: number,
+    v: number | null,
+    create: NonNullable<OpRequest['create']>,
+    x: OpRequest['x'],
+    c?: string,
+    d?: string,
+    m?: unknown
+  ) {
     this.src = src;
     this.seq = seq;
     this.v = v;
@@ -1242,16 +1322,25 @@ class CreateOp {
 }
 
 class EditOp {
-  src;
-  seq;
-  v;
-  op;
-  c;
-  d;
-  m;
-  x;
+  src: string;
+  seq: number;
+  v: number | null;
+  op: any;
+  c: string | undefined;
+  d: string | undefined;
+  m: unknown;
+  x: OpRequest['x'];
 
-  constructor(src, seq, v, op, x, c?, d?, m?) {
+  constructor(
+    src: string,
+    seq: number,
+    v: number | null,
+    op: any,
+    x: OpRequest['x'],
+    c?: string,
+    d?: string,
+    m?: unknown
+  ) {
     this.src = src;
     this.seq = seq;
     this.v = v;
@@ -1264,16 +1353,25 @@ class EditOp {
 }
 
 class DeleteOp {
-  src;
-  seq;
-  v;
-  del;
-  c;
-  d;
-  m;
-  x;
+  src: string;
+  seq: number;
+  v: number | null;
+  del: true;
+  c: string | undefined;
+  d: string | undefined;
+  m: unknown;
+  x: OpRequest['x'];
 
-  constructor(src, seq, v, del, x, c?, d?, m?) {
+  constructor(
+    src: string,
+    seq: number,
+    v: number | null,
+    del: true,
+    x: OpRequest['x'],
+    c?: string,
+    d?: string,
+    m?: unknown
+  ) {
     this.src = src;
     this.seq = seq;
     this.v = v;

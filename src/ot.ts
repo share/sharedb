@@ -4,14 +4,28 @@
 // delete operations.
 
 import types = require('./types');
+import type {IngestibleSnapshot, PresenceMessage, RawOp, Type} from './sharedb';
 
 import ShareDBError = require('./error');
 import util = require('./util');
 
 var ERROR_CODE = ShareDBError.CODES;
 
+export interface AnyOp extends Partial<RawOp> {
+  create?: {type?: string; data?: any};
+  del?: boolean;
+  op?: any;
+  x?: {source?: any};
+  i?: string;
+}
+
+export type CommittedOp = AnyOp & {v: number; create?: {type: string}};
+
+type OTSnapshot = Partial<IngestibleSnapshot>;
+type TypeOrName = Type | string | null | undefined;
+
 // Returns an error string on failure. Rockin' it C style.
-export function checkOp(op) {
+export function checkOp(op: any) {
   if (op == null || typeof op !== 'object') {
     return new ShareDBError(ERROR_CODE.ERR_OT_OP_BADLY_FORMED, 'Op must be an object');
   }
@@ -53,13 +67,13 @@ export function checkOp(op) {
 }
 
 // Takes in a string (type name or URI) and returns the normalized name (uri)
-export function normalizeType(typeName) {
+export function normalizeType(typeName: string) {
   return types.map[typeName] && types.map[typeName].uri;
 }
 
 // This is the super apply function that takes in snapshot data (including the
 // type) and edits it in-place. Returns an error or null for success.
-export function apply(snapshot, op) {
+export function apply(snapshot: OTSnapshot, op: AnyOp) {
   if (typeof snapshot !== 'object') {
     return new ShareDBError(ERROR_CODE.ERR_APPLY_SNAPSHOT_NOT_PROVIDED, 'Missing snapshot');
   }
@@ -73,36 +87,36 @@ export function apply(snapshot, op) {
 
     // The document doesn't exist, although it might have once existed
     var create = op.create;
-    var type = types.map[create.type];
+    var type = types.map[create.type!];
     if (!type) return new ShareDBError(ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED, 'Unknown type');
 
     try {
       snapshot.data = type.create(create.data);
       snapshot.type = type.uri;
-      snapshot.v++;
+      snapshot.v!++;
     } catch (err) {
-      return err;
+      return err as Error;
     }
 
   // Delete operation
   } else if (op.del) {
     snapshot.data = undefined;
     snapshot.type = null;
-    snapshot.v++;
+    snapshot.v!++;
 
   // Edit operation
   } else if ('op' in op) {
     var err = applyOpEdit(snapshot, op.op);
     if (err) return err;
-    snapshot.v++;
+    snapshot.v!++;
 
   // No-op, and we don't have to do anything
   } else {
-    snapshot.v++;
+    snapshot.v!++;
   }
 }
 
-function applyOpEdit(snapshot, edit) {
+function applyOpEdit(snapshot: OTSnapshot, edit: unknown) {
   if (!snapshot.type) return new ShareDBError(ERROR_CODE.ERR_DOC_DOES_NOT_EXIST, 'Document does not exist');
 
   if (edit === undefined) return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_PROVIDED, 'Missing op');
@@ -121,7 +135,7 @@ function applyOpEdit(snapshot, edit) {
   }
 }
 
-function isJson0OpComponent(component) {
+function isJson0OpComponent(component: any) {
   return !!component && typeof component === 'object' && Array.isArray(component.p);
 }
 
@@ -131,7 +145,7 @@ function isJson0OpComponent(component) {
 // .length or a path segment throws for some objects; ot-json0 throws on those
 // too, so they are rejected rather than applied.
 // See GHSA-9rqw-j2q5-gg2g
-function checkJson0OpPaths(op) {
+function checkJson0OpPaths(op: any) {
   if (op == null) return;
   try {
     for (var i = 0; i < op.length; i++) {
@@ -155,7 +169,7 @@ function checkJson0OpPaths(op) {
 // are already committed can only have their paths checked, since ops that
 // ot-json0 quietly treats as no-ops were committable by older versions of
 // ShareDB
-function checkSubmittedJson0Op(op) {
+function checkSubmittedJson0Op(op: unknown) {
   if (!Array.isArray(op)) {
     return new ShareDBError(ERROR_CODE.ERR_OT_OP_BADLY_FORMED, 'json0 op must be an array');
   }
@@ -169,24 +183,24 @@ function checkSubmittedJson0Op(op) {
   return checkJson0OpPaths(op);
 }
 
-function isJson0(type) {
+function isJson0(type: TypeOrName) {
   if (typeof type === 'string') type = types.map[type];
   return !!type && type.name === 'json0';
 }
 
-export function checkOpPathsForType(type, op) {
+export function checkOpPathsForType(type: TypeOrName, op: AnyOp) {
   if (!('op' in op)) return;
   if (!isJson0(type)) return;
   return checkJson0OpPaths(op.op);
 }
 
-export function checkSubmittedOpForType(type, op) {
+export function checkSubmittedOpForType(type: TypeOrName, op: AnyOp) {
   if (!('op' in op)) return;
   if (!isJson0(type)) return;
   return checkSubmittedJson0Op(op.op);
 }
 
-export function transform(type, op, appliedOp) {
+export function transform(type: TypeOrName, op: AnyOp, appliedOp: AnyOp) {
   // There are 16 cases this function needs to deal with - which are all the
   // combinations of create/delete/op/noop from both op and appliedOp
   if (op.v != null && op.v !== appliedOp.v) {
@@ -216,7 +230,7 @@ export function transform(type, op, appliedOp) {
     try {
       op.op = type.transform(op.op, appliedOp.op, 'left');
     } catch (err) {
-      return err;
+      return err as Error;
     }
   }
 
@@ -231,7 +245,7 @@ export function transform(type, op, appliedOp) {
  * @param options - options (currently for internal use only)
  * @return an error object if applicable
  */
-export function applyOps(snapshot, ops, options?) {
+export function applyOps(snapshot: OTSnapshot, ops: AnyOp[], options?: {_normalizeLegacyJson0Ops?: boolean}) {
   options = options || {};
   for (var index = 0; index < ops.length; index++) {
     var op = ops[index];
@@ -255,11 +269,16 @@ export function applyOps(snapshot, ops, options?) {
   }
 }
 
-export function transformPresence(this: typeof import('./ot'), presence, op, isOwnOp?) {
+export function transformPresence(
+  this: typeof import('./ot'),
+  presence: Pick<PresenceMessage, 'p' | 't' | 'v'>,
+  op: AnyOp,
+  isOwnOp?: boolean
+) {
   var opError = this.checkOp(op);
   if (opError) return opError;
 
-  var type = presence.t;
+  var type: TypeOrName = presence.t;
   if (typeof type === 'string') {
     type = types.map[type];
   }
@@ -270,19 +289,19 @@ export function transformPresence(this: typeof import('./ot'), presence, op, isO
 
   if (op.create || op.del) {
     presence.p = null;
-    presence.v++;
+    presence.v!++;
     return;
   }
 
   try {
     presence.p = presence.p === null ?
       null :
-      type.transformPresence(presence.p, op.op, isOwnOp);
+      type.transformPresence(presence.p, op.op, isOwnOp!);
   } catch (error: any) {
     return new ShareDBError(ERROR_CODE.ERR_PRESENCE_TRANSFORM_FAILED, error.message || error);
   }
 
-  presence.v++;
+  presence.v!++;
 }
 
 /**
@@ -292,7 +311,7 @@ export function transformPresence(this: typeof import('./ot'), presence, op, isO
  * have this stricter validation. This method fixes up legacy ops to
  * pass the stricter validation
  */
-function normalizeLegacyJson0Ops(snapshot, json0Op) {
+function normalizeLegacyJson0Ops(snapshot: OTSnapshot, json0Op: AnyOp) {
   if (snapshot.type !== types.defaultType.uri) return;
   var components = json0Op.op;
   if (!components) return;
