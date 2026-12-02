@@ -477,6 +477,39 @@ describe('Presence', function() {
     });
   });
 
+  it('rolls back and retries a rejected unsubscribe', function(done) {
+    var shouldReject = true;
+    backend.use('receive', function(request, next) {
+      if (request.data.a === ACTIONS.presenceUnsubscribe && shouldReject) {
+        shouldReject = false;
+        return next(new Error('bad'));
+      }
+      next();
+    });
+    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+    var unsubscribeCount = function() {
+      return sendPresenceAction.getCalls().filter(function(call) {
+        return call.args[0] === ACTIONS.presenceUnsubscribe;
+      }).length;
+    };
+
+    presence1.subscribe(function(error) {
+      if (error) return done(error);
+      presence1.unsubscribe(function(error) {
+        expect(error).to.be.an('error');
+        expect(presence1.subscribed).to.be.true;
+        expect(presence1.wantSubscribe).to.be.true;
+
+        presence1.unsubscribe(function(error) {
+          if (error) return done(error);
+          expect(unsubscribeCount()).to.equal(2);
+          expect(presence1.subscribed).to.be.false;
+          done();
+        });
+      });
+    });
+  });
+
   it('does not resubscribe or emit an error when reconnecting after rejection', function(done) {
     backend.use('receive', function(request, next) {
       if (request.data.a === ACTIONS.presenceSubscribe) return next(new Error('bad'));
