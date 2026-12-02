@@ -46,15 +46,15 @@ class LocalDocPresence extends LocalPresence {
 
       var error: {code: string, message: string} | null = null;
       if (this._doc._isInHardRollback) {
-        error = {
-          code: ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
-          message: 'Cannot submit presence. Document is processing hard rollback'
-        };
+        error = new ShareDBError(
+          ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
+          'Cannot submit presence. Document is processing hard rollback'
+        );
       } else {
-        error = {
-          code: ERROR_CODE.ERR_DOC_DOES_NOT_EXIST,
-          message: 'Cannot submit presence. Document has not been created'
-        };
+        error = new ShareDBError(
+          ERROR_CODE.ERR_DOC_DOES_NOT_EXIST,
+          'Cannot submit presence. Document has not been created'
+        );
       }
 
       return this._callbackOrEmit(error, callback);
