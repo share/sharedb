@@ -12,10 +12,14 @@ import util = require('../util');
 import logger = require('../logger');
 import DocPresenceEmitter = require('./presence/doc-presence-emitter');
 import protocol = require('../protocol');
+import type Agent = require('../agent');
+import type {ConnectionEventMap, ConnectionState, Snapshot, Socket, TypedEmitter} from '../sharedb';
+
+type QueryOptions<T> = {results?: Array<Doc<T>>; [option: string]: any};
 
 var ERROR_CODE = ShareDBError.CODES;
 
-function connectionState(socket) {
+function connectionState(socket): ConnectionState {
   if (socket.readyState === 0 || socket.readyState === 1) return 'connecting';
   return 'disconnected';
 }
@@ -42,18 +46,18 @@ class Connection {
    * Map of collection -> id -> doc object for created documents.
    * (created documents MUST BE UNIQUE)
    */
-  collections;
+  collections: Record<string, Record<string, Doc>>;
 
   /**
    * Each query and snapshot request is created with an id that the server uses when it sends us
    * info about the request (updates, etc)
    */
-  nextQueryId;
+  nextQueryId: number;
 
-  nextSnapshotRequestId;
+  nextSnapshotRequestId: number;
 
   /** Map from query ID -> query object. */
-  queries;
+  queries: Record<string, Query>;
 
   /** Maps from channel -> presence objects */
   _presences;
@@ -64,28 +68,28 @@ class Connection {
   _snapshotRequests;
 
   /** A unique message number for the given id */
-  seq;
+  seq: number;
 
   /** A unique message number for presence */
   _presenceSeq;
 
   /** Equals agent.src on the server */
-  id;
+  id: string | null;
 
   /**
    * This direct reference from connection to agent is not used internal to
    * ShareDB, but it is handy for server-side only user code that may cache
    * state on the agent and read it in middleware
    */
-  agent;
+  agent: Agent | null;
 
-  debug;
-  state;
+  debug: boolean;
+  state: ConnectionState;
   socket;
-  canSend;
+  canSend!: boolean;
   bulk;
 
-  constructor(socket) {
+  constructor(socket: Socket) {
     emitter.EventEmitter.call(this);
 
     this.collections = Object.create(null);
@@ -178,7 +182,7 @@ class Connection {
 
       try {
         connection.handleMessage(request.data);
-      } catch (err) {
+      } catch (err: any) {
         util.nextTick(function() {
           connection.emit('error', err);
         });
@@ -335,7 +339,7 @@ class Connection {
   }
 
   /** Set the connection's state. The connection is basically a state machine. */
-  _setState(newState, reason?) {
+  _setState(newState: ConnectionState, reason?) {
     if (this.state === newState) return;
 
     // I made a state diagram. The only invalid transitions are getting to
@@ -417,7 +421,7 @@ class Connection {
 
   _sendBulk(action, collection, values) {
     if (!values) return;
-    var ids = [];
+    var ids: string[] = [];
     var versions = Object.create(null);
     var versionsCount = 0;
     var versionId;
@@ -496,14 +500,14 @@ class Connection {
   /**
    * Sends a message down the socket
    */
-  send(message) {
+  send(message: Record<string, unknown>): void {
     if (this.debug) logger.info('SEND', JSON.stringify(message));
 
     this.emit('send', message);
     this.socket.send(JSON.stringify(message));
   }
 
-  ping() {
+  ping(): void {
     if (!this.canSend) {
       throw new ShareDBError(
         ERROR_CODE.ERR_CANNOT_PING_OFFLINE,
@@ -520,7 +524,7 @@ class Connection {
   /**
    * Closes the socket and emits 'closed'
    */
-  close() {
+  close(): void {
     this.socket.close();
   }
 
@@ -535,7 +539,7 @@ class Connection {
    * @param id
    * @return {Doc}
    */
-  get(collection, id) {
+  get(collection: string, id: string): Doc {
     var docs = this.collections[collection] ||
       (this.collections[collection] = Object.create(null));
 
@@ -595,7 +599,12 @@ class Connection {
    * The callback should have the signature function(error, results, extra)
    * where results is a list of Doc objects.
    */
-  createFetchQuery(collection, q, options, callback) {
+  createFetchQuery<T = any>(
+    collection: string,
+    q: any,
+    options?: QueryOptions<T> | null,
+    callback?: (err: ShareDBError | null, results: Array<Doc<T>>, extra?: any) => void
+  ): Query<T> {
     return this._createQuery(ACTIONS.queryFetch, collection, q, options, callback);
   }
 
@@ -607,11 +616,16 @@ class Connection {
    * If present, the callback should have the signature function(error, results, extra)
    * where results is a list of Doc objects.
    */
-  createSubscribeQuery(collection, q, options, callback) {
+  createSubscribeQuery<T = any>(
+    collection: string,
+    q: any,
+    options?: QueryOptions<T> | null,
+    callback?: (err: ShareDBError | null, results: Array<Doc<T>>, extra?: any) => void
+  ): Query<T> {
     return this._createQuery(ACTIONS.querySubscribe, collection, q, options, callback);
   }
 
-  hasPending() {
+  hasPending(): boolean {
     return !!(
       this._firstDoc(hasPending) ||
       this._firstQuery(hasPending) ||
@@ -623,7 +637,7 @@ class Connection {
     return !!this._firstDoc(hasWritePending);
   }
 
-  whenNothingPending(callback) {
+  whenNothingPending(callback: () => void): void {
     var doc = this._firstDoc(hasPending);
     if (doc) {
       // If a document is found with a pending operation, wait for it to emit
@@ -699,7 +713,18 @@ class Connection {
    * }
    *
    */
-  fetchSnapshot(collection, id, version, callback) {
+  fetchSnapshot(
+    collection: string,
+    id: string,
+    callback: (error: ShareDBError | null, snapshot: Snapshot) => void
+  ): void;
+  fetchSnapshot(
+    collection: string,
+    id: string,
+    version: number | null,
+    callback: (error: ShareDBError | null, snapshot: Snapshot) => void
+  ): void;
+  fetchSnapshot(collection, id, version, callback?) {
     if (typeof version === 'function') {
       callback = version;
       version = null;
@@ -727,7 +752,18 @@ class Connection {
    * }
    *
    */
-  fetchSnapshotByTimestamp(collection, id, timestamp, callback) {
+  fetchSnapshotByTimestamp(
+    collection: string,
+    id: string,
+    callback: (error: ShareDBError | null, snapshot: Snapshot) => void
+  ): void;
+  fetchSnapshotByTimestamp(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback: (error: ShareDBError | null, snapshot: Snapshot) => void
+  ): void;
+  fetchSnapshotByTimestamp(collection, id, timestamp, callback?) {
     if (typeof timestamp === 'function') {
       callback = timestamp;
       timestamp = null;
@@ -800,7 +836,7 @@ class Connection {
     this._setState('connected');
   }
 
-  getPresence(channel) {
+  getPresence(channel: string): Presence {
     var connection = this;
     var presence = util.digOrCreate(this._presences, channel, function() {
       return new Presence(connection, channel);
@@ -809,7 +845,7 @@ class Connection {
     return presence;
   }
 
-  getDocPresence(collection, id) {
+  getDocPresence(collection: string, id: string): Presence {
     var channel = DocPresence.channel(collection, id);
     var connection = this;
     var presence = util.digOrCreate(this._presences, channel, function() {
@@ -858,7 +894,7 @@ class Connection {
   }
 }
 
-interface Connection extends emitter.EventEmitter {}
+interface Connection extends TypedEmitter<ConnectionEventMap> {}
 
 emitter.mixin(Connection);
 

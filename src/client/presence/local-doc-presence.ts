@@ -1,11 +1,13 @@
 import LocalPresence = require('./local-presence');
 import ShareDBError = require('../../error');
 import util = require('../../util');
+import type DocPresence = require('./doc-presence');
 var ERROR_CODE = ShareDBError.CODES;
 
 export = LocalDocPresence;
 
 class LocalDocPresence extends LocalPresence {
+  declare presence: DocPresence;
   collection;
   id;
   _doc;
@@ -42,7 +44,7 @@ class LocalDocPresence extends LocalPresence {
       // no-op
       if (value === null) return this._callbackOrEmit(null, callback);
 
-      var error = null;
+      var error: {code: string, message: string} | null = null;
       if (this._doc._isInHardRollback) {
         error = {
           code: ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
@@ -123,7 +125,7 @@ class LocalDocPresence extends LocalPresence {
 
     try {
       this.value = this._transformPresence(this.value, op, source);
-    } catch (error) {
+    } catch (error: any) {
       this.emit('error', error);
     }
   }
@@ -143,7 +145,7 @@ class LocalDocPresence extends LocalPresence {
   }
 
   _message() {
-    var message = LocalPresence.prototype._message.call(this);
+    var message: any = LocalPresence.prototype._message.call(this);
     message.c = this.collection,
     message.d = this.id,
     message.v = null;

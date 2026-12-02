@@ -1,6 +1,9 @@
 import emitter = require('../emitter');
 import {ACTIONS} from '../message-actions';
 import util = require('../util');
+import type Connection = require('./connection');
+import type Doc = require('./doc');
+import type {Callback, QueryEventMap, RequestQuery, TypedEmitter} from '../sharedb';
 
 // Queries are live requests to the database for particular sets of fields.
 //
@@ -8,32 +11,32 @@ import util = require('../util');
 // a set of conditions.
 export = Query;
 
-class Query {
+class Query<T = any> {
   /** 'qf' or 'qs' */
-  action;
+  action: 'qf' | 'qs';
 
-  connection;
-  id;
-  collection;
+  connection: Connection;
+  id: number;
+  collection: string;
 
   /** The query itself. For mongo, this should look something like {"data.x":5} */
-  query;
+  query: RequestQuery;
 
   /**
    * A list of resulting documents. These are actual documents, complete with
    * data and all the rest. It is possible to pass in an initial results set,
    * so that a query can be serialized and then re-established
    */
-  results;
+  results: Array<Doc<T>>;
 
-  extra;
+  extra: any;
 
   /** Options to pass through with the query */
   options;
 
   callback;
-  ready;
-  sent;
+  ready: boolean;
+  sent: boolean;
 
   constructor(action, connection, id, collection, query, options, callback) {
     emitter.EventEmitter.call(this);
@@ -46,7 +49,7 @@ class Query {
 
     this.query = query;
 
-    this.results = null;
+    this.results = null as any;
     if (options && options.results) {
       this.results = options.results;
       delete options.results;
@@ -84,7 +87,7 @@ class Query {
     if (this.results) {
       // Collect the version of all the documents in the current result set so we
       // don't need to be sent their snapshots again.
-      var results = [];
+      var results: any[] = [];
       for (var i = 0; i < this.results.length; i++) {
         var doc = this.results[i];
         results.push([doc.id, doc.version]);
@@ -100,7 +103,7 @@ class Query {
    * Destroy the query object. Any subsequent messages for the query will be
    * ignored by the connection.
    */
-  destroy(callback) {
+  destroy(callback?: Callback): void {
     if (this.connection.canSend && this.action === ACTIONS.querySubscribe) {
       this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id});
     }
@@ -159,7 +162,7 @@ class Query {
   }
 
   _ingestSnapshots(snapshots, finish?) {
-    var results = [];
+    var results: any[] = [];
     for (var i = 0; i < snapshots.length; i++) {
       var snapshot = snapshots[i];
       var doc = this.connection.get(snapshot.c || this.collection, snapshot.d);
@@ -198,7 +201,7 @@ class Query {
       switch (d.type) {
         case 'insert':
           var newDocs = d.values;
-          Array.prototype.splice.apply(this.results, [d.index, 0].concat(newDocs));
+          Array.prototype.splice.apply(this.results, [d.index, 0].concat(newDocs) as [number, number, ...any[]]);
           this.emit('insert', newDocs, d.index);
           break;
         case 'remove':
@@ -209,7 +212,7 @@ class Query {
         case 'move':
           var howMany = d.howMany || 1;
           var docs = this.results.splice(d.from, howMany);
-          Array.prototype.splice.apply(this.results, [d.to, 0].concat(docs));
+          Array.prototype.splice.apply(this.results, [d.to, 0].concat(docs) as [number, number, ...any[]]);
           this.emit('move', docs, d.from, d.to);
           break;
       }
@@ -224,6 +227,6 @@ class Query {
   }
 }
 
-interface Query extends emitter.EventEmitter {}
+interface Query<T = any> extends TypedEmitter<QueryEventMap<T>> {}
 
 emitter.mixin(Query);

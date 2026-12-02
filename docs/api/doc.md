@@ -198,12 +198,19 @@ Optional
 Create the document locally and send the create operation to the server.
 
 ```js
-doc.create(data [, type [, options [, callback]]])
+doc.create([data [, type [, options [, callback]]]])
 ```
+
+{: .d-inline-block }
 
 `data` -- Object
 
+Optional
+{: .label .label-grey }
+
 > The document contents. The structure will depend on the document's [type]({{ site.baseurl }}{% link types/index.md %})
+
+> If omitted, the document starts as whatever its type creates with no data: `null` for the default JSON type
 
 `type` -- [Type]({{ site.baseurl }}{% link types/index.md %})
 
@@ -385,7 +392,7 @@ The document was created. The doc will now have a [`type`](#type--type)
 An operation is about to be applied to the [`data`](#data--object)
 
 ```js
-doc.on('before op', function(op, source) { ... })
+doc.on('before op', function(op, source, clientId) { ... })
 ```
 
 `op` -- Object
@@ -396,12 +403,16 @@ doc.on('before op', function(op, source) { ... })
 
 > {{ page.copy.event_source }}
 
+`clientId` -- string \| undefined
+
+> The ID of the client that submitted the op. `undefined` for ops this client applied locally, and for ops submitted without one
+
 ### `'op'`
 
 An operation was applied to the data.
 
 ```js
-doc.on('op', function(op, source) { ... })
+doc.on('op', function(op, source, clientId) { ... })
 ```
 
 {: .info }
@@ -418,6 +429,10 @@ The `'op'` event will be called once for each of these op components, but `'op b
 `source` -- boolean \| any
 
 > {{ page.copy.event_source }}
+
+`clientId` -- string \| undefined
+
+> The ID of the client that submitted the op. `undefined` for ops this client applied locally, and for ops submitted without one
 
 ### `'before op batch'`
 

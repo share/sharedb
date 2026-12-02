@@ -31,24 +31,21 @@ class StreamSocket {
   }
 
   declare onmessage;
+  declare onclose;
+  declare onerror;
+  declare onopen;
 
   static {
     StreamSocket.prototype.onmessage = util.doNothing;
   }
 
-  declare onclose;
-
   static {
     StreamSocket.prototype.onclose = util.doNothing;
   }
 
-  declare onerror;
-
   static {
     StreamSocket.prototype.onerror = util.doNothing;
   }
-
-  declare onopen;
 
   static {
     StreamSocket.prototype.onopen = util.doNothing;
@@ -57,7 +54,7 @@ class StreamSocket {
 
 export = StreamSocket;
 
-function ServerStream(socket) {
+function ServerStream(this: ServerStream, socket) {
   Duplex.call(this, {objectMode: true});
 
   this.socket = socket;
@@ -74,6 +71,10 @@ function ServerStream(socket) {
   });
 }
 util.inherits(ServerStream, Duplex);
+interface ServerStream extends Duplex {
+  socket: StreamSocket;
+  isServer: boolean;
+}
 
 ServerStream.prototype.isServer = true;
 

@@ -117,13 +117,13 @@ This action has these additional `context` properties:
 
 > The name of the query's target collection
 
-`projection` -- string
+`projection` -- Object
 
-> The name of the query's [projection]({{ site.baseurl }}{% link projections.md %})
+> The query's [projection]({{ site.baseurl }}{% link projections.md %}): its `target` collection and its `fields`. `undefined` if `index` isn't a projection
 
 `fields` -- Object
 
-> The query's projection [fields]({{ site.baseurl }}{% link api/backend.md %}#addprojection)
+> The query's projection [fields]({{ site.baseurl }}{% link api/backend.md %}#addprojection). `undefined` if `index` isn't a projection
 
 `channel` -- string (deprecated)
 
@@ -211,6 +211,9 @@ This action has these additional `context` properties:
 `extra` -- Object
 > `extra.source` -- Object
 >> The submitted source when [`doc.submitSource`]({{ site.baseurl }}{% link api/doc.md %}#submitsource--boolean) is set to `true`
+
+`custom` -- Object
+> For custom use in middleware. Unlike [`agent.custom`]({{ site.baseurl }}{% link api/agent.md %}#custom--object), it only lasts for this op's submission
 
 `saveMilestoneSnapshot` -- boolean
 > Flag to control [saving a milestone snapshot]({{ site.baseurl }}{% link adapters/milestone.md%}#requesting-snapshots)

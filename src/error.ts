@@ -1,9 +1,9 @@
 class ShareDBError {
-  code;
-  message;
-  stack;
+  code: string | number | undefined;
+  message: string;
+  stack?: string;
 
-  constructor(code, message?) {
+  constructor(code: string, message?: string) {
     this.code = code;
     this.message = message || '';
     if (Error.captureStackTrace) {
@@ -13,7 +13,7 @@ class ShareDBError {
     }
   }
 
-  declare name;
+  declare name: string;
 
   static CODES = {
     ERR_APPLY_OP_VERSION_DOES_NOT_MATCH_SNAPSHOT: 'ERR_APPLY_OP_VERSION_DOES_NOT_MATCH_SNAPSHOT',

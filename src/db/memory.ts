@@ -38,7 +38,7 @@ class MemoryDB extends DB {
     this.closed = false;
   }
 
-  close(callback) {
+  close(callback?) {
     this.closed = true;
     if (callback) callback();
   }
@@ -135,7 +135,7 @@ class MemoryDB extends DB {
     if (typeof callback !== 'function') throw new Error('Callback required');
     util.nextTick(function() {
       var collectionDocs = db.docs[collection];
-      var snapshots = [];
+      var snapshots: any[] = [];
       for (var id in collectionDocs || {}) {
         var snapshot = db._getSnapshotSync(collection, id, includeMetadata);
         snapshots.push(snapshot);
@@ -149,7 +149,6 @@ class MemoryDB extends DB {
     });
   }
 
-  _querySync(snapshots, query?, options?): any;
   /**
    * For testing, it may be useful to implement the desired query
    * language by defining this function. Returns an object with
@@ -157,6 +156,7 @@ class MemoryDB extends DB {
    * - snapshots: array of query result snapshots
    * - extra: (optional) other types of results, such as counts
    */
+  _querySync(snapshots, query?, options?): any;
   _querySync(snapshots) {
     return {snapshots: snapshots};
   }

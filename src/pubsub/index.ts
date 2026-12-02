@@ -2,6 +2,7 @@ import emitter = require('../emitter');
 import OpStream = require('../op-stream');
 import ShareDBError = require('../error');
 import util = require('../util');
+import type {BasicCallback} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
@@ -24,7 +25,7 @@ class PubSub {
 
   _defaultCallback;
 
-  constructor(options) {
+  constructor(options?: {prefix?: string}) {
     if (!(this instanceof PubSub)) return new PubSub(options);
     emitter.EventEmitter.call(this);
 
@@ -42,7 +43,7 @@ class PubSub {
     };
   }
 
-  close(callback) {
+  close(callback?: BasicCallback): void {
     for (var channel in this.streams) {
       var map = this.streams[channel];
       for (var id in map) {
@@ -52,7 +53,7 @@ class PubSub {
     if (callback) util.nextTick(callback);
   }
 
-  _subscribe(channel, callback) {
+  protected _subscribe(channel: string, callback: BasicCallback): void {
     util.nextTick(function() {
       callback(new ShareDBError(
         ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
@@ -61,7 +62,7 @@ class PubSub {
     });
   }
 
-  _unsubscribe(channel, callback) {
+  protected _unsubscribe(channel: string, callback: BasicCallback): void {
     util.nextTick(function() {
       callback(new ShareDBError(
         ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
@@ -70,7 +71,7 @@ class PubSub {
     });
   }
 
-  _publish(channels, data, callback) {
+  protected _publish(channels: string[], data: any, callback: BasicCallback): void {
     util.nextTick(function() {
       callback(
         new ShareDBError(ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED, '_publish PubSub method unimplemented')
@@ -78,7 +79,8 @@ class PubSub {
     });
   }
 
-  subscribe(channel, callback) {
+  subscribe(channel: string, callback?: (err: Error | null, stream: OpStream) => void): void;
+  subscribe(channel, callback?) {
     if (!callback) callback = this._defaultCallback;
     if (this.prefix) {
       channel = this.prefix + ' ' + channel;
@@ -116,7 +118,8 @@ class PubSub {
     });
   }
 
-  publish(channels, data, callback) {
+  publish(channels: string[], data: {[k: string]: any}, callback?: BasicCallback): void;
+  publish(channels, data, callback?) {
     if (!callback) callback = this._defaultCallback;
     if (this.prefix) {
       for (var i = 0; i < channels.length; i++) {
@@ -126,7 +129,7 @@ class PubSub {
     this._publish(channels, data, callback);
   }
 
-  _emit(channel, data) {
+  protected _emit(channel: string, data: {[k: string]: any}): void {
     var channelStreams = this.streams[channel];
     if (channelStreams) {
       for (var id in channelStreams) {

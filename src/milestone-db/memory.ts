@@ -21,7 +21,7 @@ class MemoryMilestoneDB extends MilestoneDB {
   /** Map from collection name -> doc id -> array of milestone snapshots */
   _milestoneSnapshots;
 
-  constructor(options) {
+  constructor(options?) {
     super(options);
 
     this._milestoneSnapshots = Object.create(null);
@@ -36,8 +36,8 @@ class MemoryMilestoneDB extends MilestoneDB {
     this._findMilestoneSnapshot(collection, id, predicate, callback);
   }
 
-  saveMilestoneSnapshot(collection, snapshot, callback) {
-    callback = callback || function(error) {
+  saveMilestoneSnapshot(collection, snapshot, callback?) {
+    callback = callback || function(this: MemoryMilestoneDB, error) {
       if (error) return this.emit('error', error);
       this.emit('save', collection, snapshot);
     }.bind(this);
