@@ -17,8 +17,48 @@ import util = require('./util');
 import logger = require('./logger');
 import type {Duplex} from 'stream';
 import type * as ShareDB from './sharedb';
+import type OpStream = require('./op-stream');
+import type {CommittedOp} from './ot';
+import type {RejectionCallback, ResultCallback, SnapshotMap} from './util';
 
 var ERROR_CODE = ShareDBError.CODES;
+
+type ActionContextMap = Backend.middleware.ActionContextMap;
+type BaseContext = Backend.middleware.BaseContext;
+type Middleware<A extends keyof ActionContextMap> = (context: ActionContextMap[A], next: (err?: any) => void) => void;
+type TriggerRequest<A extends keyof ActionContextMap> = Omit<ActionContextMap[A], keyof BaseContext> & {
+  [K in keyof BaseContext]?: BaseContext[K] | null;
+};
+
+type ImplementationCallback = (err: ShareDB.Rejection | null, ...results: any[]) => any;
+type OpsMap = {[id: string]: CommittedOp[]};
+type ReadSnapshotsError = ShareDBError & {idToError: {[id: string]: string | Error}};
+type OpsOptions = {metadata?: boolean; agentCustom?: unknown};
+type QueryOptions = {[option: string]: any};
+type QueryContextWithDb = Backend.middleware.QueryContext & {db: Backend.DB};
+type QueryCallback = (
+  err: ShareDB.Rejection | null | undefined,
+  snapshots?: ShareDB.Snapshot[],
+  extra?: unknown
+) => void;
+type QuerySubscribeCallback = (
+  err: ShareDB.Rejection | null | undefined,
+  emitter?: QueryEmitter,
+  snapshots?: ShareDB.Snapshot[],
+  extra?: unknown
+) => void;
+type SubscribeCallback = (
+  err: ShareDB.Rejection | null | undefined,
+  stream?: OpStream,
+  snapshot?: ShareDB.Snapshot | null,
+  ops?: CommittedOp[]
+) => void;
+type SubscribeBulkCallback = (
+  err: ShareDB.Rejection | null | undefined,
+  streams?: {[id: string]: OpStream},
+  snapshotMap?: SnapshotMap | null,
+  opsMap?: OpsMap
+) => void;
 
 class Backend {
   db!: Backend.DB;
@@ -31,19 +71,19 @@ class Backend {
 
   readonly projections!: {readonly [projectedCollection: string]: ShareDB.ReadonlyProjection};
 
-  suppressPublish;
-  maxSubmitRetries;
-  presenceEnabled;
-  doNotForwardSendPresenceErrorsToClient;
-  doNotCommitNoOps;
+  suppressPublish!: boolean;
+  maxSubmitRetries!: number | null;
+  presenceEnabled!: boolean;
+  doNotForwardSendPresenceErrorsToClient!: boolean;
+  doNotCommitNoOps!: boolean;
 
   /** Map from event name to a list of middleware */
-  middleware;
+  middleware!: {[A in keyof ActionContextMap]?: Array<Middleware<A>>};
 
   /** The number of open agents for monitoring and testing memory leaks */
-  agentsCount;
+  agentsCount!: number;
 
-  remoteAgentsCount;
+  remoteAgentsCount!: number;
   errorHandler!: Backend.ErrorHandler;
 
   declare static Agent: typeof Agent;
@@ -154,7 +194,7 @@ class Backend {
   close(callback?: ShareDB.BasicCallback): void {
     var wait = 4;
     var backend = this;
-    function finish(err?) {
+    function finish(err?: Error | null) {
       if (err) return util.callbackOrEmit(backend, err, callback);
       if (--wait) return;
       if (callback) callback();
@@ -241,7 +281,7 @@ class Backend {
       }
       return this;
     }
-    var fns = this.middleware[action] || (this.middleware[action] = []);
+    var fns: Array<Middleware<A>> = this.middleware[action] || (this.middleware[action] = []);
     fns.push(fn);
     return this;
   }
@@ -253,21 +293,26 @@ class Backend {
    * invoked we call `callback` with `null` and the modified request. If one of
    * the middleware resturns an error the callback is called with that error.
    */
-  trigger(action, agent, request, callback) {
+  trigger<A extends keyof ActionContextMap>(
+    action: A,
+    agent: Agent,
+    request: TriggerRequest<A>,
+    callback: (err?: ShareDB.Rejection) => void
+  ): void {
     request.action = action;
     request.agent = agent;
     request.backend = this;
 
-    var fns = this.middleware[action];
+    var fns: Array<Middleware<A>> | undefined = this.middleware[action];
     if (!fns) return callback();
 
     // Copying the triggers we'll fire so they don't get edited while we iterate.
     fns = fns.slice();
-    var next = function(err?) {
+    var next = function(err?: ShareDB.Rejection) {
       if (err) return callback(err);
-      var fn = fns.shift();
+      var fn = fns!.shift();
       if (!fn) return callback();
-      fn(request, next);
+      fn(request as ActionContextMap[A], next);
     };
     next();
   }
@@ -288,9 +333,9 @@ class Backend {
     var backend = this;
     var request = new SubmitRequest(this, agent, index, id, op, options);
 
-    var callback = function(error, ops?) {
+    var callback = function(error?: ShareDB.Rejection | null, ops?: CommittedOp[]) {
       backend.emit('submitRequestEnd', error, request);
-      originalCallback(error, ops, request);
+      originalCallback(error, ops!, request);
     };
 
     var err = ot.checkOp(op);
@@ -311,24 +356,38 @@ class Backend {
     });
   }
 
-  sanitizeOp(agent, index, id, op, callback) {
+  sanitizeOp(agent: Agent, index: string, id: string, op: CommittedOp, callback: RejectionCallback) {
     var projection = this.projections[index];
     var collection = (projection) ? projection.target : index;
     this._sanitizeOp(agent, projection, collection, id, op, callback);
   }
 
-  _sanitizeOp(agent, projection, collection, id, op, callback) {
+  _sanitizeOp(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | undefined,
+    collection: string,
+    id: string,
+    op: CommittedOp,
+    callback: RejectionCallback
+  ) {
     if (projection) {
       try {
         projections.projectOp(projection.fields, op);
       } catch (err) {
-        return callback(err);
+        return callback(err as Error);
       }
     }
     this.trigger(this.MIDDLEWARE_ACTIONS.op, agent, {collection: collection, id: id, op: op}, callback);
   }
 
-  _sanitizeOps(agent, projection, collection, id, ops, callback) {
+  _sanitizeOps(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | undefined,
+    collection: string,
+    id: string,
+    ops: CommittedOp[],
+    callback: RejectionCallback
+  ) {
     var backend = this;
     async.each(ops, function(op, eachCb) {
       backend._sanitizeOp(agent, projection, collection, id, op, function(err) {
@@ -337,19 +396,32 @@ class Backend {
     }, callback);
   }
 
-  _sanitizeOpsBulk(agent, projection, collection, opsMap, callback) {
+  _sanitizeOpsBulk(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | undefined,
+    collection: string,
+    opsMap: OpsMap,
+    callback: RejectionCallback
+  ) {
     var backend = this;
     async.forEachOf(opsMap, function(ops, id, eachCb) {
-      backend._sanitizeOps(agent, projection, collection, id, ops, eachCb);
+      backend._sanitizeOps(agent, projection, collection, id as string, ops, eachCb);
     }, callback);
   }
 
-  _sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, callback) {
+  _sanitizeSnapshots(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | null | undefined,
+    collection: string,
+    snapshots: ShareDB.Snapshot[],
+    snapshotType: Backend.middleware.SnapshotType,
+    callback: RejectionCallback
+  ) {
     if (projection) {
       try {
         projections.projectSnapshots(projection.fields, snapshots);
       } catch (err) {
-        return callback(err);
+        return callback(err as Error);
       }
     }
 
@@ -370,11 +442,11 @@ class Backend {
     });
   }
 
-  _getSnapshotProjection(db, projection) {
+  _getSnapshotProjection<P>(db: Backend.DB, projection: P) {
     return (db.projectsSnapshots) ? null : projection;
   }
 
-  _getSnapshotsFromMap(ids, snapshotMap) {
+  _getSnapshotsFromMap(ids: string[], snapshotMap: {[id: string]: ShareDB.Snapshot}): ShareDB.Snapshot[] {
     var snapshots = new Array(ids.length);
     for (var i = 0; i < ids.length; i++) {
       var id = ids[i];
@@ -383,7 +455,16 @@ class Backend {
     return snapshots;
   }
 
-  _getSanitizedOps(agent, projection, collection, id, from, to, opsOptions, callback) {
+  _getSanitizedOps(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | undefined,
+    collection: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    opsOptions: OpsOptions | null | undefined,
+    callback: ResultCallback<CommittedOp[]>
+  ) {
     var backend = this;
     if (!opsOptions) opsOptions = {};
     if (agent) opsOptions.agentCustom = agent.custom;
@@ -396,7 +477,15 @@ class Backend {
     });
   }
 
-  _getSanitizedOpsBulk(agent, projection, collection, fromMap, toMap, opsOptions, callback) {
+  _getSanitizedOpsBulk(
+    agent: Agent,
+    projection: ShareDB.ReadonlyProjection | undefined,
+    collection: string,
+    fromMap: {[id: string]: number | null},
+    toMap: {[id: string]: number | null} | null,
+    opsOptions: OpsOptions | null | undefined,
+    callback: ResultCallback<OpsMap>
+  ) {
     var backend = this;
     if (!opsOptions) opsOptions = {};
     if (agent) opsOptions.agentCustom = agent.custom;
@@ -430,7 +519,15 @@ class Backend {
     options: Backend.GetOpsOptions | null,
     callback: (error: ShareDB.Rejection | null, ops: any[]) => any
   ): void;
-  getOps(agent, index, id, from, to, options, callback?) {
+  getOps(
+    agent: Agent,
+    index: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    options: Backend.GetOpsOptions | null | ImplementationCallback,
+    callback?: ImplementationCallback
+  ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -449,9 +546,9 @@ class Backend {
     };
     var opsOptions = options && options.opsOptions;
     backend._getSanitizedOps(agent, projection, collection, id, from, to, opsOptions, function(err, ops) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       backend.emit('timing', 'getOps', Date.now() - start, request);
-      callback(null, ops);
+      callback!(null, ops);
     });
   }
 
@@ -470,7 +567,14 @@ class Backend {
     options: Backend.GetOpsOptions | null,
     callback: (error: ShareDB.Rejection | null, opsMap: Record<string, any[]>) => any
   ): void;
-  getOpsBulk(agent, index, fromMap, toMap, options, callback?) {
+  getOpsBulk(
+    agent: Agent,
+    index: string,
+    fromMap: Record<string, number | null>,
+    toMap: Record<string, number | null> | null,
+    options: Backend.GetOpsOptions | null | ImplementationCallback,
+    callback?: ImplementationCallback
+  ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -488,9 +592,9 @@ class Backend {
     };
     var opsOptions = options && options.opsOptions;
     backend._getSanitizedOpsBulk(agent, projection, collection, fromMap, toMap, opsOptions, function(err, opsMap) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       backend.emit('timing', 'getOpsBulk', Date.now() - start, request);
-      callback(null, opsMap);
+      callback!(null, opsMap);
     });
   }
 
@@ -507,7 +611,13 @@ class Backend {
     options: ShareDB.BackendFetchOptions | null,
     callback: (error: ShareDB.Rejection | null, snapshot?: ShareDB.Snapshot<T>) => void
   ): void;
-  fetch(agent, index, id, options, callback?) {
+  fetch(
+    agent: Agent,
+    index: string,
+    id: string,
+    options: ShareDB.BackendFetchOptions | null | ImplementationCallback,
+    callback?: ImplementationCallback
+  ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -523,10 +633,10 @@ class Backend {
       collection: collection,
       id: id
     };
-    var snapshotOptions = (options && options.snapshotOptions) || {};
+    var snapshotOptions: Record<string, unknown> = (options && options.snapshotOptions) || {};
     snapshotOptions.agentCustom = agent.custom;
     backend.db.getSnapshot(collection, id, fields, snapshotOptions, function(err, snapshot) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       var snapshotProjection = backend._getSnapshotProjection(backend.db, projection);
       var snapshots = [snapshot];
       backend._sanitizeSnapshots(
@@ -536,9 +646,9 @@ class Backend {
         snapshots,
         backend.SNAPSHOT_TYPES.current,
         function(err) {
-          if (err) return callback(err);
+          if (err) return callback!(err);
           backend.emit('timing', 'fetch', Date.now() - start, request);
-          callback(null, snapshot);
+          callback!(null, snapshot);
         });
     });
   }
@@ -548,8 +658,14 @@ class Backend {
    * @typedef {{ [id: string]: Snapshot | { error: Error | string } }} SnapshotMap
    */
 
-  fetchBulk(agent, index, ids, callback);
-  fetchBulk(agent, index, ids, options, callback);
+  fetchBulk(agent: Agent, index: string, ids: string[], callback: ResultCallback<SnapshotMap>): void;
+  fetchBulk(
+    agent: Agent,
+    index: string,
+    ids: string[],
+    options: ShareDB.BackendFetchOptions | null,
+    callback: ResultCallback<SnapshotMap>
+  ): void;
   /**
    * @param {Agent} agent
    * @param {string} index
@@ -557,7 +673,13 @@ class Backend {
    * @param {*} options
    * @param {(err?: Error | string, snapshotMap?: SnapshotMap) => void} callback
    */
-  fetchBulk(agent, index, ids, options, callback?) {
+  fetchBulk(
+    agent: Agent,
+    index: string,
+    ids: string[],
+    options: ShareDB.BackendFetchOptions | null | ResultCallback<SnapshotMap>,
+    callback?: ResultCallback<SnapshotMap>
+  ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -573,10 +695,10 @@ class Backend {
       collection: collection,
       ids: ids
     };
-    var snapshotOptions = (options && options.snapshotOptions) || {};
+    var snapshotOptions: Record<string, unknown> = (options && options.snapshotOptions) || {};
     snapshotOptions.agentCustom = agent.custom;
     backend.db.getSnapshotBulk(collection, ids, fields, snapshotOptions, function(err, snapshotMap) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       var snapshotProjection = backend._getSnapshotProjection(backend.db, projection);
       var snapshots = backend._getSnapshotsFromMap(ids, snapshotMap);
       backend._sanitizeSnapshots(
@@ -587,9 +709,9 @@ class Backend {
         backend.SNAPSHOT_TYPES.current,
         function(err) {
           if (err) {
-            if (err.code === ERROR_CODE.ERR_SNAPSHOT_READS_REJECTED) {
-              for (var docId in err.idToError) {
-                snapshotMap[docId] = {error: err.idToError[docId]};
+            if ((err as ReadSnapshotsError).code === ERROR_CODE.ERR_SNAPSHOT_READS_REJECTED) {
+              for (var docId in (err as ReadSnapshotsError).idToError) {
+                snapshotMap[docId] = {error: (err as ReadSnapshotsError).idToError[docId]};
               }
               err = undefined;
             } else {
@@ -597,13 +719,35 @@ class Backend {
             }
           }
           backend.emit('timing', 'fetchBulk', Date.now() - start, request);
-          callback(err, snapshotMap);
+          callback!(err, snapshotMap);
         });
     });
   }
 
   /** Subscribe to the document from the specified version or null version */
-  subscribe(agent, index, id, version, options, callback?) {
+  subscribe(
+    agent: Agent,
+    index: string,
+    id: string,
+    version: number | null | undefined,
+    callback: SubscribeCallback
+  ): void;
+  subscribe(
+    agent: Agent,
+    index: string,
+    id: string,
+    version: number | null | undefined,
+    options: Record<string, unknown> | null,
+    callback: SubscribeCallback
+  ): void;
+  subscribe(
+    agent: Agent,
+    index: string,
+    id: string,
+    version: number | null | undefined,
+    options: Record<string, unknown> | null | SubscribeCallback,
+    callback?: SubscribeCallback
+  ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -613,7 +757,7 @@ class Backend {
       // add the ability to SubmitRequest.commit to optionally pass the metadata to other clients on
       // PubSub. This behaviour is not needed right now, but we have added an options object to the
       // subscribe() signature so that it remains consistent with getOps() and fetch().
-      return callback(new ShareDBError(
+      return callback!(new ShareDBError(
         ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
         'Passing options to subscribe has not been implemented'
       ));
@@ -631,26 +775,26 @@ class Backend {
       version: version
     };
     backend.pubsub.subscribe(channel, function(err, stream) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       if (version == null) {
         // Subscribing from null means that the agent doesn't have a document
         // and needs to fetch it as well as subscribing
         backend.fetch(agent, index, id, function(err, snapshot) {
           if (err) {
             stream.destroy();
-            return callback(err);
+            return callback!(err);
           }
           backend.emit('timing', 'subscribe.snapshot', Date.now() - start, request);
-          callback(null, stream, snapshot);
+          callback!(null, stream, snapshot);
         });
       } else {
         backend._getSanitizedOps(agent, projection, collection, id, version, null, null, function(err, ops) {
           if (err) {
             stream.destroy();
-            return callback(err);
+            return callback!(err);
           }
           backend.emit('timing', 'subscribe.ops', Date.now() - start, request);
-          callback(null, stream, null, ops);
+          callback!(null, stream, null, ops);
         });
       }
     });
@@ -676,14 +820,19 @@ class Backend {
    *   opsMap?: OpsMap
    * ) => void} callback
    */
-  subscribeBulk(agent, index, versions, callback) {
+  subscribeBulk(
+    agent: Agent,
+    index: string,
+    versions: string[] | {[id: string]: number},
+    callback: SubscribeBulkCallback
+  ) {
     var start = Date.now();
     var projection = this.projections[index];
     var collection = (projection) ? projection.target : index;
     var backend = this;
     var streams = Object.create(null);
     var doFetch = Array.isArray(versions);
-    var ids = (doFetch) ? uniqueIds(versions) : Object.keys(versions);
+    var ids = (doFetch) ? uniqueIds(versions as string[]) : Object.keys(versions);
     var request = {
       agent: agent,
       index: index,
@@ -717,7 +866,7 @@ class Backend {
           for (var docId in snapshotMap) {
             // The doc id could map to an object `{error: Error | string}`, which indicates that
             // particular snapshot's read was rejected. Destroy the streams fur such docs.
-            if (snapshotMap[docId].error) {
+            if (snapshotMap![docId].error) {
               streams[docId].destroy();
               delete streams[docId];
             }
@@ -727,24 +876,31 @@ class Backend {
         });
       } else {
         // If a versions map, get ops since requested versions
-        backend._getSanitizedOpsBulk(agent, projection, collection, versions, null, null, function(err, opsMap) {
-          if (err) {
-            destroyStreams(streams);
-            return callback(err);
-          }
-          backend.emit('timing', 'subscribeBulk.ops', Date.now() - start, request);
-          callback(null, streams, null, opsMap);
-        });
+        backend._getSanitizedOpsBulk(
+          agent,
+          projection,
+          collection,
+          versions as {[id: string]: number},
+          null,
+          null,
+          function(err, opsMap) {
+            if (err) {
+              destroyStreams(streams);
+              return callback(err);
+            }
+            backend.emit('timing', 'subscribeBulk.ops', Date.now() - start, request);
+            callback(null, streams, null, opsMap);
+          });
       }
     });
   }
 
-  queryFetch(agent, index, query, options, callback) {
+  queryFetch(agent: Agent, index: string, query: any, options: QueryOptions, callback: QueryCallback) {
     var start = Date.now();
     var backend = this;
     backend._triggerQuery(agent, index, query, options, function(err, request) {
       if (err) return callback(err);
-      backend._query(agent, request, function(err, snapshots, extra) {
+      backend._query(agent, request!, function(err, snapshots, extra) {
         if (err) return callback(err);
         backend.emit('timing', 'queryFetch', Date.now() - start, request);
         callback(null, snapshots, extra);
@@ -764,33 +920,33 @@ class Backend {
    * pollInterval: Maximum delay between subsequent database polls. Set this to
    *  pick up changes that don't publish an op on the query's channels
    */
-  querySubscribe(agent, index, query, options, callback) {
+  querySubscribe(agent: Agent, index: string, query: any, options: QueryOptions, callback: QuerySubscribeCallback) {
     var start = Date.now();
     var backend = this;
     backend._triggerQuery(agent, index, query, options, function(err, request) {
       if (err) return callback(err);
-      if (request.db.disableSubscribe) {
+      if (request!.db.disableSubscribe) {
         return callback(new ShareDBError(
           ERROR_CODE.ERR_DATABASE_DOES_NOT_SUPPORT_SUBSCRIBE,
           'DB does not support subscribe'
         ));
       }
 
-      var channels = request.channels;
+      var channels = request!.channels;
 
-      if (request.channel) {
+      if (request!.channel) {
         logger.warn(
           '[DEPRECATED] "query" middleware\'s context.channel is deprecated, use context.channels instead. ' +
           'Read more: https://share.github.io/sharedb/middleware/actions#query'
         );
-        channels = [request.channel];
+        channels = [request!.channel];
       }
 
       if (!channels || !channels.length) {
         return callback(new ShareDBError(ERROR_CODE.ERR_QUERY_CHANNEL_MISSING, 'Required minimum one query channel.'));
       }
 
-      var streams: any[] = [];
+      var streams: OpStream[] = [];
 
       function destroyStreams() {
         streams.forEach(function(stream) {
@@ -800,19 +956,19 @@ class Backend {
 
       function createQueryEmitter() {
         if (options.ids) {
-          var queryEmitter = new QueryEmitter(request, streams, options.ids);
+          var queryEmitter = new QueryEmitter(request!, streams, options.ids);
           backend.emit('timing', 'querySubscribe.reconnect', Date.now() - start, request);
           callback(null, queryEmitter);
           return;
         }
         // Issue query on db to get our initial results
-        backend._query(agent, request, function(err, snapshots, extra) {
+        backend._query(agent, request!, function(err, snapshots, extra) {
           if (err) {
             destroyStreams();
             return callback(err);
           }
-          var ids = pluckIds(snapshots);
-          var queryEmitter = new QueryEmitter(request, streams, ids, extra);
+          var ids = pluckIds(snapshots!);
+          var queryEmitter = new QueryEmitter(request!, streams, ids, extra);
           backend.emit('timing', 'querySubscribe.initial', Date.now() - start, request);
           callback(null, queryEmitter, snapshots, extra);
         });
@@ -835,11 +991,17 @@ class Backend {
     });
   }
 
-  _triggerQuery(agent, index, query, options, callback) {
+  _triggerQuery(
+    agent: Agent,
+    index: string,
+    query: any,
+    options: QueryOptions,
+    callback: ResultCallback<QueryContextWithDb>
+  ) {
     var projection = this.projections[index];
     var collection = (projection) ? projection.target : index;
     var fields = projection && projection.fields;
-    var request = {
+    var request: TriggerRequest<'query'> = {
       index: index,
       collection: collection,
       projection: projection,
@@ -858,11 +1020,11 @@ class Backend {
       request.db = (options.db) ? getExtraDb(backend, options.db) : backend.db;
       if (!request.db) return callback(new ShareDBError(ERROR_CODE.ERR_DATABASE_ADAPTER_NOT_FOUND, 'DB not found'));
       request.snapshotProjection = backend._getSnapshotProjection(request.db, projection);
-      callback(null, request);
+      callback(null, request as QueryContextWithDb);
     });
   }
 
-  _query(agent, request, callback) {
+  _query(agent: Agent, request: QueryContextWithDb, callback: QueryCallback) {
     var backend = this;
     request.db.query(
       request.collection,
@@ -883,22 +1045,28 @@ class Backend {
       });
   }
 
-  getCollectionChannel(collection) {
+  getCollectionChannel(collection: string) {
     return collection;
   }
 
-  getDocChannel(collection, id) {
+  getDocChannel(collection: string, id: string) {
     return collection + '.' + id;
   }
 
-  getChannels(collection, id) {
+  getChannels(collection: string, id: string) {
     return [
       this.getCollectionChannel(collection),
       this.getDocChannel(collection, id)
     ];
   }
 
-  fetchSnapshot(agent, index, id, version, callback) {
+  fetchSnapshot(
+    agent: Agent,
+    index: string,
+    id: string,
+    version: number | null,
+    callback: ResultCallback<ShareDB.Snapshot>
+  ) {
     var start = Date.now();
     var backend = this;
     var projection = this.projections[index];
@@ -913,7 +1081,7 @@ class Backend {
 
     this._fetchSnapshot(collection, id, version, function(error, snapshot) {
       if (error) return callback(error);
-      var snapshots = [snapshot];
+      var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byVersion;
       backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
         if (error) return callback(error);
@@ -923,7 +1091,7 @@ class Backend {
     });
   }
 
-  _fetchSnapshot(collection, id, version, callback) {
+  _fetchSnapshot(collection: string, id: string, version: number | null, callback: ResultCallback<ShareDB.Snapshot>) {
     var db = this.db;
     var backend = this;
 
@@ -951,7 +1119,7 @@ class Backend {
         backend._buildSnapshotFromOps(id, milestoneSnapshot, ops, function(error, snapshot) {
           if (error) return callback(error);
 
-          if (version > snapshot.v) {
+          if (version! > snapshot.v) {
             return callback(new ShareDBError(
               ERROR_CODE.ERR_OP_VERSION_NEWER_THAN_CURRENT_SNAPSHOT,
               'Requested version exceeds latest snapshot version'
@@ -964,7 +1132,13 @@ class Backend {
     });
   }
 
-  fetchSnapshotByTimestamp(agent, index, id, timestamp, callback) {
+  fetchSnapshotByTimestamp(
+    agent: Agent,
+    index: string,
+    id: string,
+    timestamp: number | null,
+    callback: ResultCallback<ShareDB.Snapshot>
+  ) {
     var start = Date.now();
     var backend = this;
     var projection = this.projections[index];
@@ -979,7 +1153,7 @@ class Backend {
 
     this._fetchSnapshotByTimestamp(collection, id, timestamp, function(error, snapshot) {
       if (error) return callback(error);
-      var snapshots = [snapshot];
+      var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byTimestamp;
       backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
         if (error) return callback(error);
@@ -989,12 +1163,17 @@ class Backend {
     });
   }
 
-  _fetchSnapshotByTimestamp(collection, id, timestamp, callback) {
+  _fetchSnapshotByTimestamp(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback: ResultCallback<ShareDB.Snapshot>
+  ) {
     var db = this.db;
     var milestoneDb = this.milestoneDb;
     var backend = this;
 
-    var milestoneSnapshot;
+    var milestoneSnapshot: ShareDB.Snapshot | undefined;
 
     // Always fetch the current snapshot first. We request its metadata so that we
     // can read its mtime, which lets us serve the current snapshot directly when
@@ -1026,7 +1205,7 @@ class Backend {
           var options = {metadata: true};
           db.getOps(collection, id, from, to, options, function(error, ops) {
             if (error) return callback(error);
-            filterOpsInPlaceBeforeTimestamp(ops, timestamp);
+            filterOpsInPlaceBeforeTimestamp(ops, timestamp!);
             backend._buildSnapshotFromOps(id, milestoneSnapshot, ops, callback);
           });
         });
@@ -1034,31 +1213,45 @@ class Backend {
     });
   }
 
-  _buildSnapshotFromOps(id, startingSnapshot, ops, callback) {
+  _buildSnapshotFromOps(
+    id: string,
+    startingSnapshot: ShareDB.Snapshot | undefined,
+    ops: CommittedOp[],
+    callback: (error: ShareDB.Rejection | undefined, snapshot: ShareDB.Snapshot) => void
+  ) {
     var snapshot = util.clone(startingSnapshot) || new Snapshot(id, 0, null, undefined, null);
     var error = ot.applyOps(snapshot, ops, {_normalizeLegacyJson0Ops: true});
     callback(error, snapshot);
   }
 
-  transformPresenceToLatestVersion(agent, presence, callback) {
+  transformPresenceToLatestVersion(
+    agent: Agent,
+    presence: ShareDB.PresenceMessage,
+    callback: ResultCallback<ShareDB.PresenceMessage>
+  ) {
     this._transformPresenceToLatestVersion(agent, presence, null, callback);
   }
 
-  _transformPresenceToLatestVersion(agent, presence, trackedVersion, callback) {
+  _transformPresenceToLatestVersion(
+    agent: Agent,
+    presence: ShareDB.PresenceMessage,
+    trackedVersion: number | null | undefined,
+    callback: ResultCallback<ShareDB.PresenceMessage>
+  ) {
     if (!presence.c || !presence.d) return callback(null, presence);
     var backend = this;
     this._getDocVersionForPresence(agent, presence, trackedVersion, function(error, docVersion) {
       if (error) return callback(error);
       var leaving = presence.p === null;
       if (leaving) presence.v = docVersion;
-      if (presence.v > docVersion) {
+      if (presence.v! > docVersion!) {
         return callback(new ShareDBError(
           ERROR_CODE.ERR_OP_VERSION_NEWER_THAN_CURRENT_SNAPSHOT,
           'Presence version newer than current snapshot'
         ));
       }
       if (presence.v === docVersion) return callback(null, presence);
-      backend.getOps(agent, presence.c, presence.d, presence.v, null, function(error, ops) {
+      backend.getOps(agent, presence.c!, presence.d!, presence.v!, null, function(error, ops) {
         if (error) return callback(error);
         for (var i = 0; i < ops.length; i++) {
           var op = ops[i];
@@ -1073,13 +1266,18 @@ class Backend {
     });
   }
 
-  _getDocVersionForPresence(agent, presence, trackedVersion, callback) {
+  _getDocVersionForPresence(
+    agent: Agent,
+    presence: ShareDB.PresenceMessage,
+    trackedVersion: number | null | undefined,
+    callback: ResultCallback<number>
+  ) {
     var leaving = presence.p === null;
-    var presenceIsWithinTrackedVersion = trackedVersion != null && presence.v <= trackedVersion;
-    if (!leaving && presenceIsWithinTrackedVersion) return callback(null, trackedVersion);
-    var projection = this.projections[presence.c];
-    var collection = (projection) ? projection.target : presence.c;
-    this.db.getSnapshot(collection, presence.d, {}, {agentCustom: agent.custom}, function(error, snapshot) {
+    var presenceIsWithinTrackedVersion = trackedVersion != null && presence.v! <= trackedVersion;
+    if (!leaving && presenceIsWithinTrackedVersion) return callback(null, trackedVersion!);
+    var projection = this.projections[presence.c!];
+    var collection = (projection) ? projection.target : presence.c!;
+    this.db.getSnapshot(collection, presence.d!, {}, {agentCustom: agent.custom}, function(error, snapshot) {
       if (error) return callback(error);
       callback(null, snapshot.v);
     });
@@ -1271,13 +1469,13 @@ namespace Backend {
 
 emitter.mixin(Backend);
 
-function destroyStreams(streams) {
+function destroyStreams(streams: {[id: string]: OpStream}) {
   for (var id in streams) {
     streams[id].destroy();
   }
 }
-function uniqueIds(ids) {
-  var seen = Object.create(null);
+function uniqueIds(ids: string[]) {
+  var seen: {[id: string]: true} = Object.create(null);
   return ids.filter(function(id) {
     if (seen[id]) return false;
     seen[id] = true;
@@ -1285,12 +1483,12 @@ function uniqueIds(ids) {
   });
 }
 
-function getExtraDb(backend, name) {
+function getExtraDb(backend: Backend, name: unknown) {
   if (typeof name !== 'string' || !util.hasOwn(backend.extraDbs, name)) return null;
-  return backend.extraDbs[name];
+  return backend.extraDbs[name] as Backend.DB;
 }
 
-function pluckIds(snapshots) {
+function pluckIds(snapshots: ShareDB.Snapshot[]) {
   var ids: string[] = [];
   for (var i = 0; i < snapshots.length; i++) {
     ids.push(snapshots[i].id);
@@ -1298,7 +1496,7 @@ function pluckIds(snapshots) {
   return ids;
 }
 
-function filterOpsInPlaceBeforeTimestamp(ops, timestamp) {
+function filterOpsInPlaceBeforeTimestamp(ops: CommittedOp[], timestamp: number) {
   for (var i = 0; i < ops.length; i++) {
     var op = ops[i];
     var opTimestamp = op.m && op.m.ts;

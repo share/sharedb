@@ -20,7 +20,7 @@ describe('util.callbackOrEmit', function() {
   });
 
   it('calls back synchronously when there is no error', function() {
-    var calledWith = 'not called';
+    var calledWith: string | null = 'not called';
     util.callbackOrEmit(emitter, null, function(err) {
       calledWith = err;
     });

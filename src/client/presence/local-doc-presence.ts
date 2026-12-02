@@ -1,25 +1,28 @@
 import LocalPresence = require('./local-presence');
 import ShareDBError = require('../../error');
 import util = require('../../util');
+import type Doc = require('../doc');
 import type DocPresence = require('./doc-presence');
+import type DocPresenceEmitter = require('./doc-presence-emitter');
+import type {Callback, DocEventMap} from '../../sharedb';
 var ERROR_CODE = ShareDBError.CODES;
 
 export = LocalDocPresence;
 
 class LocalDocPresence extends LocalPresence {
   declare presence: DocPresence;
-  collection;
-  id;
-  _doc;
-  _emitter;
-  _isSending;
-  _docDataVersionByPresenceVersion;
-  _opHandler;
-  _createOrDelHandler;
-  _loadHandler;
-  _destroyHandler;
+  collection: string;
+  id: string;
+  _doc: Doc;
+  _emitter: DocPresenceEmitter;
+  _isSending: boolean;
+  _docDataVersionByPresenceVersion: Record<number, number>;
+  _opHandler: DocEventMap<any>['op'];
+  _createOrDelHandler: () => void;
+  _loadHandler: () => void;
+  _destroyHandler: () => void;
 
-  constructor(presence, presenceId) {
+  constructor(presence: DocPresence, presenceId: string) {
     super(presence, presenceId);
 
     this.collection = this.presence.collection;
@@ -37,7 +40,7 @@ class LocalDocPresence extends LocalPresence {
     this._registerWithDoc();
   }
 
-  submit(value, callback) {
+  submit(value: any, callback?: Callback) {
     if (!this._doc.type) {
       // If the Doc hasn't been created, we already assume all presence to
       // be null. Let's early return, instead of error since this is a harmless
@@ -66,7 +69,7 @@ class LocalDocPresence extends LocalPresence {
     LocalPresence.prototype.submit.call(this, value, callback);
   }
 
-  destroy(callback) {
+  destroy(callback?: Callback) {
     this._emitter.removeEventListener(this._doc, 'op', this._opHandler);
     this._emitter.removeEventListener(this._doc, 'create', this._createOrDelHandler);
     this._emitter.removeEventListener(this._doc, 'del', this._createOrDelHandler);
@@ -85,7 +88,7 @@ class LocalDocPresence extends LocalPresence {
       if (!presence.connection.canSend) return;
 
       presence._pendingMessages.forEach(function(message) {
-        message.t = presence._doc.type.uri;
+        message.t = presence._doc.type!.uri;
         message.v = presence._doc.version;
         presence.connection.send(message);
       });
@@ -103,7 +106,7 @@ class LocalDocPresence extends LocalPresence {
     this._emitter.addEventListener(this._doc, 'destroy', this._destroyHandler);
   }
 
-  _transformAgainstOp(op, source) {
+  _transformAgainstOp(op: any, source: any) {
     var presence = this;
     var docDataVersion = this._doc._dataStateVersion;
 
@@ -117,7 +120,7 @@ class LocalDocPresence extends LocalPresence {
         // Ensure the presence's data version is kept consistent to deal with "deep" op
         // submissions
         presence._docDataVersionByPresenceVersion[message.pv] = docDataVersion;
-      } catch (error) {
+      } catch (error: any) {
         var callback = presence._getCallback(message.pv);
         presence._callbackOrEmit(error, callback);
       }
@@ -145,7 +148,7 @@ class LocalDocPresence extends LocalPresence {
   }
 
   _message() {
-    var message: any = LocalPresence.prototype._message.call(this);
+    var message: LocalPresence.PendingMessage = LocalPresence.prototype._message.call(this);
     message.c = this.collection,
     message.d = this.id,
     message.v = null;
@@ -153,12 +156,12 @@ class LocalDocPresence extends LocalPresence {
     return message;
   }
 
-  _transformPresence(value, op, source) {
+  _transformPresence(value: any, op: any, source: any) {
     var type = this._doc.type;
     if (!util.supportsPresence(type)) {
       throw new ShareDBError(
         ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_PRESENCE,
-        'Type does not support presence: ' + type.name
+        'Type does not support presence: ' + type!.name
       );
     }
     return type.transformPresence(value, op, source);

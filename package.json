@@ -13,7 +13,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/async": "^3.2.26",
     "@types/chai": "^5.2.3",
+    "@types/hat": "^0.0.4",
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.11",
     "@types/sinon": "^22.0.2",
