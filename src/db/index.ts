@@ -151,10 +151,12 @@ class DB {
     callback(new ShareDBError(ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED, 'queryPollDoc DB method unimplemented'));
   }
 
+  canPollDoc(collection: string, query: any): boolean;
   canPollDoc() {
     return false;
   }
 
+  skipPoll(collection: string, id: string, op: any, query: any): boolean;
   skipPoll() {
     return false;
   }
