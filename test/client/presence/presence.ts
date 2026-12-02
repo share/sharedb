@@ -5,6 +5,7 @@ import {expect} from 'chai';
 import async = require('async');
 import {errorHandler} from '../../util';
 import sinon = require('sinon');
+import {ACTIONS} from '../../../lib/message-actions';
 
 describe('Presence', function() {
   var backend;
@@ -439,6 +440,64 @@ describe('Presence', function() {
         next();
       }
     ], done);
+  });
+
+  it('leaves subscribed false when subscribe is rejected', function(done) {
+    backend.use('receive', function(request, next) {
+      if (request.data.a === ACTIONS.presenceSubscribe) return next(new Error('bad'));
+      next();
+    });
+
+    presence1.subscribe(function(error) {
+      expect(error).to.be.an('error');
+      expect(presence1.subscribed).to.be.false;
+      done();
+    });
+  });
+
+  it('sends another subscribe request when retrying after rejection', function(done) {
+    var shouldReject = true;
+    backend.use('receive', function(request, next) {
+      if (request.data.a === ACTIONS.presenceSubscribe && shouldReject) {
+        shouldReject = false;
+        return next(new Error('bad'));
+      }
+      next();
+    });
+    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+
+    presence1.subscribe(function(error) {
+      expect(error).to.be.an('error');
+      presence1.subscribe(function(error) {
+        if (error) return done(error);
+        expect(sendPresenceAction).to.have.been.calledTwice;
+        expect(presence1.subscribed).to.be.true;
+        done();
+      });
+    });
+  });
+
+  it('does not resubscribe or emit an error when reconnecting after rejection', function(done) {
+    backend.use('receive', function(request, next) {
+      if (request.data.a === ACTIONS.presenceSubscribe) return next(new Error('bad'));
+      next();
+    });
+    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+    var onError = sinon.spy();
+    presence1.on('error', onError);
+
+    presence1.subscribe(function(error) {
+      expect(error).to.be.an('error');
+      expect(sendPresenceAction).to.have.been.calledOnce;
+
+      connection1._setState('disconnected');
+      connection1._setState('connecting');
+      connection1._setState('connected');
+
+      expect(sendPresenceAction).to.have.been.calledOnce;
+      expect(onError).not.to.have.been.called;
+      done();
+    });
   });
 
   it('only subscribes once when calling multiple in parallel', function(done) {
