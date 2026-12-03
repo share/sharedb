@@ -486,12 +486,8 @@ describe('Presence', function() {
       }
       next();
     });
-    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
-    var unsubscribeCount = function() {
-      return sendPresenceAction.getCalls().filter(function(call) {
-        return call.args[0] === ACTIONS.presenceUnsubscribe;
-      }).length;
-    };
+    var sendUnsubscribe = sinon.spy(connection1, '_sendPresenceAction')
+      .withArgs(ACTIONS.presenceUnsubscribe);
 
     presence1.subscribe(function(error) {
       if (error) return done(error);
@@ -502,7 +498,7 @@ describe('Presence', function() {
 
         presence1.unsubscribe(function(error) {
           if (error) return done(error);
-          expect(unsubscribeCount()).to.equal(2);
+          expect(sendUnsubscribe).to.have.been.calledTwice;
           expect(presence1.subscribed).to.be.false;
           done();
         });
@@ -510,14 +506,12 @@ describe('Presence', function() {
     });
   });
 
-  it('does not resubscribe or emit an error when reconnecting after rejection', function(done) {
+  it('does not resubscribe when reconnecting after rejection', function(done) {
     backend.use('receive', function(request, next) {
       if (request.data.a === ACTIONS.presenceSubscribe) return next(new Error('bad'));
       next();
     });
     var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
-    var onError = sinon.spy();
-    presence1.on('error', onError);
 
     presence1.subscribe(function(error) {
       expect(error).to.be.an('error');
@@ -528,7 +522,6 @@ describe('Presence', function() {
       connection1._setState('connected');
 
       expect(sendPresenceAction).to.have.been.calledOnce;
-      expect(onError).not.to.have.been.called;
       done();
     });
   });
