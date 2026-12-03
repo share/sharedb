@@ -533,6 +533,47 @@ describe('Presence', function() {
     });
   });
 
+  it('stays subscribed when an earlier subscribe is rejected but a later one succeeds', function(done) {
+    var shouldReject = true;
+    backend.use('receive', function(request, next) {
+      if (request.data.a === ACTIONS.presenceSubscribe && shouldReject) {
+        shouldReject = false;
+        return next(new Error('bad'));
+      }
+      next();
+    });
+
+    presence1.subscribe(function(error) {
+      expect(error).to.be.an('error');
+    });
+    presence1.unsubscribe(errorHandler(done));
+    presence1.subscribe(function(error) {
+      if (error) return done(error);
+      expect(presence1.wantSubscribe).to.be.true;
+      expect(presence1.subscribed).to.be.true;
+      done();
+    });
+  });
+
+  it('does not want to resubscribe when overlapping subscribe and unsubscribe are both rejected', function(done) {
+    backend.use('receive', function(request, next) {
+      var action = request.data.a;
+      if (action === ACTIONS.presenceSubscribe || action === ACTIONS.presenceUnsubscribe) {
+        return next(new Error('bad'));
+      }
+      next();
+    });
+
+    presence1.subscribe(function(error) {
+      expect(error).to.be.an('error');
+    });
+    presence1.unsubscribe(function(error) {
+      expect(error).to.be.an('error');
+      expect(presence1.wantSubscribe).to.be.false;
+      done();
+    });
+  });
+
   it('only subscribes once when calling multiple in parallel', function(done) {
     var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
     async.series([
