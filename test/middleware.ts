@@ -904,6 +904,25 @@ describe('middleware', function() {
       });
     });
 
+    it('throws a ShareDBError if trying to fixup an edit for a doc that does not exist', function(done) {
+      backend.use('apply', function(request, next) {
+        var error;
+        try {
+          request.$fixup([{p: ['tricks', 0], oi: ['stay']}]);
+        } catch (e) {
+          error = e;
+        }
+        next(error);
+      });
+
+      var op = {v: 0, op: [{p: ['tricks'], oi: ['fetch']}]};
+      backend.submit(connection.agent, 'dogs', 'rover', op, null, function(error) {
+        expect(error).to.be.instanceOf(ShareDBError);
+        expect(error.code).to.equal(ERROR_CODE.ERR_DOC_DOES_NOT_EXIST);
+        done();
+      });
+    });
+
     it('throws an error if trying to fixup in commit middleware', function(done) {
       backend.use('commit', function(request, next) {
         var error;
