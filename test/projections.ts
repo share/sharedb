@@ -3,6 +3,7 @@ import projections = require('../lib/projections');
 import {defaultType} from '../lib/types';
 var type = defaultType.uri;
 import {clone} from '../lib/util';
+import ShareDBError = require('../lib/error');
 
 describe('projection utility methods', function() {
   describe('projectSnapshot', function() {
@@ -15,6 +16,18 @@ describe('projection utility methods', function() {
       expect(function() {
         projections.projectSnapshot({}, {type: 'other', data: 123});
       }).throw(Error);
+    });
+
+    it('throws a ShareDBError with a code and message for the wrong type', function() {
+      var error;
+      try {
+        projections.projectSnapshot({}, {type: 'other', data: 123});
+      } catch (err) {
+        error = err;
+      }
+      expect(error).instanceOf(ShareDBError);
+      expect(error.code).equal('ERR_TYPE_CANNOT_BE_PROJECTED');
+      expect(error.message).equal('Cannot project snapshots of type other');
     });
 
     it('empty object filters out all properties', function() {
