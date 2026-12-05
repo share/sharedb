@@ -71,6 +71,36 @@ describe('Backend', function() {
     });
   });
 
+  describe('submit validation', function() {
+    beforeEach(function() {
+      backend = new Backend();
+    });
+
+    it('rejects an unknown create type', function(done) {
+      var agent = backend.connect().agent;
+      var op = {create: {type: 'no-such-type', data: {}}};
+      backend.submit(agent, 'books', 'new', op, null, function(error) {
+        expect(error).to.include({
+          code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
+          message: 'Unknown type'
+        });
+        done();
+      });
+    });
+
+    it('rejects a missing create type as badly formed', function(done) {
+      var agent = backend.connect().agent;
+      var op = {create: {data: {}}};
+      backend.submit(agent, 'books', 'new', op, null, function(error) {
+        expect(error).to.include({
+          code: 'ERR_OT_OP_BADLY_FORMED',
+          message: 'Missing create type'
+        });
+        done();
+      });
+    });
+  });
+
   describe('a simple document', function() {
     var agent = {
       custom: {

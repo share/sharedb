@@ -349,7 +349,8 @@ class SubmitRequest {
     };
     if (this.op.create) {
       // Consistently store the full URI of the type, not just its short name
-      this.op.create.type = ot.normalizeType(this.op.create.type);
+      var type = ot.normalizeType(this.op.create.type);
+      if (type) this.op.create.type = type;
     }
   }
 
