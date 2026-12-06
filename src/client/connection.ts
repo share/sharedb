@@ -890,7 +890,7 @@ class Connection {
 
   _handlePresenceRequest(error, message) {
     var presence = util.dig(this._presences, message.ch);
-    if (presence) presence._broadcastAllLocalPresence(error, message);
+    if (presence) presence._broadcastAllLocalPresence(error);
   }
 }
 
