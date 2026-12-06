@@ -475,6 +475,7 @@ class Agent<TCustom = any> {
     ) {
       // Query messages need an ID property.
       if (typeof request.id !== 'number') return 'Missing query ID';
+      if (request.a !== ACTIONS.queryUnsubscribe && request.c == null) return 'Invalid collection';
       if (request.r != null) {
         var resultsError = checkQueryResults(request.r);
         if (resultsError) return resultsError;
@@ -487,11 +488,15 @@ class Agent<TCustom = any> {
         request.a === ACTIONS.snapshotFetchByTimestamp ||
         request.a === ACTIONS.presence) {
       // Doc-based request.
-      if (request.d != null && isInvalidName(request.d)) return 'Invalid id';
-
-      if (request.a === ACTIONS.snapshotFetch || request.a === ACTIONS.snapshotFetchByTimestamp) {
+      if (request.a !== ACTIONS.presence) {
         if (request.c == null) return 'Invalid collection';
         if (request.d == null) return 'Invalid id';
+      }
+      if (request.d != null && isInvalidName(request.d)) return 'Invalid id';
+
+      if (request.a === ACTIONS.op && request.x !== undefined &&
+          (request.x === null || typeof request.x !== 'object' || Array.isArray(request.x))) {
+        return 'Invalid extra';
       }
 
       if (isInvalidVersion(request.v)) return 'Invalid version';
@@ -508,12 +513,18 @@ class Agent<TCustom = any> {
       request.a === ACTIONS.bulkUnsubscribe
     ) {
       // Bulk request
-      var bulkError = checkBulkData(request.b);
+      if (request.c == null) return 'Invalid collection';
+      var bulkError = checkBulkData(request.b, request.a !== ACTIONS.bulkUnsubscribe);
       if (bulkError) return bulkError;
     } else if (request.a === ACTIONS.handshake) {
       if (isInvalidProtocol(request.protocol) || isInvalidProtocol(request.protocolMinor)) return 'Invalid protocol';
     }
     if (request.c != null && isInvalidName(request.c)) return 'Invalid collection';
+    if ((request.a === ACTIONS.presence ||
+        request.a === ACTIONS.presenceSubscribe ||
+        request.a === ACTIONS.presenceUnsubscribe ||
+        request.a === ACTIONS.presenceRequest) &&
+        request.ch == null) return 'Invalid presence channel';
     if (request.ch != null && isInvalidName(request.ch)) return 'Invalid presence channel';
     if (request.seq != null && typeof request.seq !== 'number') return 'Invalid seq';
     if (request.a === ACTIONS.presence && isDocPresence(request) && !matchesDocPresenceChannel(request)) {
@@ -1097,12 +1108,13 @@ function isInvalidProtocol(value) {
   return value != null && typeof value !== 'number' && typeof value !== 'string';
 }
 
-function checkBulkData(data) {
+function checkBulkData(data, allowVersions) {
   if (!data || typeof data !== 'object') return 'Invalid bulk subscribe data';
   if (Array.isArray(data)) {
     if (data.some(isInvalidName)) return 'Invalid id';
     return;
   }
+  if (!allowVersions) return 'Invalid bulk subscribe data';
   for (var id in data) {
     if (isInvalidName(id)) return 'Invalid id';
     if (isInvalidVersion(data[id])) return 'Invalid version';
