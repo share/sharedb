@@ -85,7 +85,7 @@ class LocalDocPresence extends LocalPresence {
       if (!presence.connection.canSend) return;
 
       presence._pendingMessages.forEach(function(message) {
-        message.t = presence._doc.type.uri;
+        message.t = presence._doc.type ? presence._doc.type.uri : null;
         message.v = presence._doc.version;
         presence.connection.send(message);
       });
@@ -158,7 +158,7 @@ class LocalDocPresence extends LocalPresence {
     if (!util.supportsPresence(type)) {
       throw new ShareDBError(
         ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_PRESENCE,
-        'Type does not support presence: ' + type.name
+        'Type does not support presence: ' + (type ? type.name : type)
       );
     }
     return type.transformPresence(value, op, source);

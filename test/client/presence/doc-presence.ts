@@ -1401,6 +1401,33 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('does not throw when sending pending presence after the doc was deleted', function(done) {
+    var localPresence = presence1.create('presence-1');
+    async.series([
+      doc1.del.bind(doc1),
+      function(next) {
+        localPresence._pendingMessages = [localPresence._message()];
+        localPresence._sendPending();
+        localPresence._doc.whenNothingPending(next);
+      }
+    ], function(error) {
+      expect(error).to.not.exist;
+      expect(localPresence._pendingMessages).to.be.empty;
+      done();
+    });
+  });
+
+  it('throws a ShareDBError when transforming presence on a doc without a type', function(done) {
+    var localPresence = presence1.create('presence-1');
+    doc1.del(function(error) {
+      if (error) return done(error);
+      expect(function() {
+        localPresence._transformPresence({index: 1}, [], false);
+      }).to.throw(ShareDBError).with.property('code', 'ERR_TYPE_DOES_NOT_SUPPORT_PRESENCE');
+      done();
+    });
+  });
+
   it('errors local presence when listening to ops on a type that does not support presence', function(done) {
     var jsonDoc = connection1.get('books', 'emma');
     var jsonPresence = connection1.getDocPresence('books', 'emma');
