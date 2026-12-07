@@ -182,7 +182,7 @@ for (const action of submitRelatedActions) {
       (request.op as ShareDB.EditOp).op,
       (request.op as ShareDB.CreateOp).create,
       (request.op as ShareDB.DeleteOp).del,
-      request.extra.source
+      request.extra?.source
     );
     request.custom.seen = true;
     callback();
