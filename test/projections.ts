@@ -248,7 +248,8 @@ describe('projection utility methods', function() {
       it('throws on create ops with the wrong type', function() {
         expect(function() {
           projections.projectOp({}, {create: {type: 'other', data: 123}});
-        }).throw(Error);
+        }).throw(ShareDBError, 'Cannot project snapshots of type other')
+          .with.property('code', 'ERR_TYPE_CANNOT_BE_PROJECTED');
       });
 
       it('strips data in creates', function() {
