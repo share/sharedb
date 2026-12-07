@@ -1,8 +1,10 @@
 import emitter = require('../../emitter');
 import {ACTIONS} from '../../message-actions';
 import util = require('../../util');
+import type ShareDBError = require('../../error');
 import type Connection = require('../connection');
 import type Presence = require('./presence');
+import type {PresenceSubmitRequest} from '../../message-actions';
 import type {Callback, LocalPresenceEventMap, TypedEmitter} from '../../sharedb';
 
 export = LocalPresence;
@@ -13,8 +15,8 @@ class LocalPresence<T = any> {
   connection: Connection;
   presenceVersion: number;
   value: T | null;
-  _pendingMessages;
-  _callbacksByPresenceVersion;
+  _pendingMessages: LocalPresence.PendingMessage[];
+  _callbacksByPresenceVersion: Record<number, Callback | undefined>;
 
   constructor(presence: Presence<T>, presenceId: string) {
     emitter.EventEmitter.call(this);
@@ -65,12 +67,12 @@ class LocalPresence<T = any> {
     this._pendingMessages = [];
   }
 
-  _ack(error, presenceVersion) {
+  _ack(error: ShareDBError | null, presenceVersion: number) {
     var callback = this._getCallback(presenceVersion);
     this._callbackOrEmit(error, callback);
   }
 
-  _message() {
+  _message(): LocalPresence.PendingMessage {
     return {
       a: ACTIONS.presence,
       ch: this.presence.channel,
@@ -80,13 +82,13 @@ class LocalPresence<T = any> {
     };
   }
 
-  _getCallback(presenceVersion) {
+  _getCallback(presenceVersion: number) {
     var callback = this._callbacksByPresenceVersion[presenceVersion];
     delete this._callbacksByPresenceVersion[presenceVersion];
     return callback;
   }
 
-  _callbackOrEmit(error, callback) {
+  _callbackOrEmit(error: ShareDBError | null | undefined, callback: Callback | undefined) {
     if (callback) return util.nextTick(callback, error);
     if (error) this.emit('error', error);
   }
@@ -94,5 +96,9 @@ class LocalPresence<T = any> {
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- merging requires the class's type parameters
 interface LocalPresence<T = any> extends TypedEmitter<LocalPresenceEventMap> {}
+
+namespace LocalPresence {
+  export type PendingMessage = Omit<PresenceSubmitRequest, 'v' | 't'> & {v?: number | null; t?: string | null};
+}
 
 emitter.mixin(LocalPresence);

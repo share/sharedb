@@ -10,8 +10,7 @@
     ],
     "strict": true,
     "forceConsistentCasingInFileNames": true,
-    "ignoreDeprecations": "6.0",
-    "noImplicitAny": false
+    "ignoreDeprecations": "6.0"
   },
   "include": [
     "src/**/*.ts"

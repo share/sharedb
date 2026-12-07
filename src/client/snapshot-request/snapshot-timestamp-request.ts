@@ -1,13 +1,22 @@
 import SnapshotRequest = require('./snapshot-request');
 import util = require('../../util');
 import {ACTIONS} from '../../message-actions';
+import type Connection = require('../connection');
+import type {SnapshotFetchByTimestampRequest} from '../../message-actions';
 
 export = SnapshotTimestampRequest;
 
 class SnapshotTimestampRequest extends SnapshotRequest {
-  timestamp;
+  timestamp: number | null;
 
-  constructor(connection, requestId, collection, id, timestamp, callback) {
+  constructor(
+    connection: Connection,
+    requestId: number,
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback?: SnapshotRequest['callback']
+  ) {
     super(connection, requestId, collection, id, callback);
 
     if (!util.isValidTimestamp(timestamp)) {
@@ -17,7 +26,7 @@ class SnapshotTimestampRequest extends SnapshotRequest {
     this.timestamp = timestamp;
   }
 
-  _message() {
+  _message(): SnapshotFetchByTimestampRequest {
     return {
       a: ACTIONS.snapshotFetchByTimestamp,
       id: this.requestId,

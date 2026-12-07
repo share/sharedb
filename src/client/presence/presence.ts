@@ -5,8 +5,10 @@ import util = require('../../util');
 import async = require('async');
 import hat = require('hat');
 import {ACTIONS} from '../../message-actions';
+import type ShareDBError = require('../../error');
 import type Connection = require('../connection');
-import type {Callback, PresenceEventMap, TypedEmitter} from '../../sharedb';
+import type {RemotePresenceRequest} from '../../message-actions';
+import type {Callback, PresenceEventMap, PresenceMessage, TypedEmitter} from '../../sharedb';
 
 export = Presence;
 
@@ -17,9 +19,9 @@ class Presence<T = any> {
   subscribed: boolean;
   remotePresences: Record<string, T>;
   localPresences: Record<string, LocalPresence<T>>;
-  _remotePresenceInstances;
-  _subscriptionCallbacksBySeq;
-  _wantsDestroy;
+  _remotePresenceInstances: Record<string, RemotePresence>;
+  _subscriptionCallbacksBySeq: Record<string, Callback | undefined>;
+  _wantsDestroy: boolean;
 
   constructor(connection: Connection, channel: string) {
     emitter.EventEmitter.call(this);
@@ -90,7 +92,7 @@ class Presence<T = any> {
             }, next);
           }
         ],
-        function(error) {
+        function(error?: ShareDBError | null) {
           if (presence._wantsDestroy) delete presence.connection._presences[presence.channel];
           presence._callbackOrEmit(error, callback);
         }
@@ -98,7 +100,7 @@ class Presence<T = any> {
     });
   }
 
-  _sendSubscriptionAction(wantSubscribe, callback) {
+  _sendSubscriptionAction(wantSubscribe: boolean, callback: Callback | undefined) {
     wantSubscribe = !!wantSubscribe;
     if (wantSubscribe === this.wantSubscribe) {
       if (!callback) return;
@@ -120,41 +122,42 @@ class Presence<T = any> {
     this.connection._requestRemotePresence(this.channel);
   }
 
-  _handleSubscribe(error, seq) {
+  _handleSubscribe(error: ShareDBError | null, seq: number) {
     if (this.wantSubscribe) this.subscribed = true;
     var callback = this._subscriptionCallback(seq);
     this._callbackOrEmit(error, callback);
   }
 
-  _handleUnsubscribe(error, seq) {
+  _handleUnsubscribe(error: ShareDBError | null, seq: number) {
     this.subscribed = false;
     var callback = this._subscriptionCallback(seq);
     this._callbackOrEmit(error, callback);
   }
 
-  _receiveUpdate(error, message) {
+  _receiveUpdate(error: ShareDBError | null, message: PresenceMessage) {
     var isErrorForOwnRequest = !!error && message.pv != null;
     var isFromThisConnection = message.src === this.connection.id;
-    var localPresence = util.dig(this.localPresences, message.id);
+    var localPresence: LocalPresence<T> | undefined = util.dig(this.localPresences, message.id);
     if (localPresence && (isErrorForOwnRequest || isFromThisConnection)) return localPresence._ack(error, message.pv);
 
     if (error) return this.emit('error', error);
     if (localPresence) return;
     var presence = this;
-    var remotePresence = util.digOrCreate(this._remotePresenceInstances, message.id, function() {
+    var remotePresence: RemotePresence = util.digOrCreate(this._remotePresenceInstances, message.id, function() {
       return presence._createRemotePresence(message.id);
     });
 
     remotePresence.receiveUpdate(message);
   }
 
-  _updateRemotePresence(remotePresence) {
+  _updateRemotePresence(remotePresence: RemotePresence) {
     this.remotePresences[remotePresence.presenceId] = remotePresence.value;
     if (remotePresence.value === null) this._removeRemotePresence(remotePresence.presenceId);
     this.emit('receive', remotePresence.presenceId, remotePresence.value);
   }
 
-  _broadcastAllLocalPresence(error) {
+  _broadcastAllLocalPresence(error: ShareDBError | null, request?: RemotePresenceRequest): void;
+  _broadcastAllLocalPresence(error: ShareDBError | null) {
     if (error) return this.emit('error', error);
     for (var id in this.localPresences) {
       var localPresence = this.localPresences[id];
@@ -162,7 +165,7 @@ class Presence<T = any> {
     }
   }
 
-  _removeRemotePresence(id) {
+  _removeRemotePresence(id: string) {
     this._remotePresenceInstances[id].destroy();
     delete this._remotePresenceInstances[id];
     delete this.remotePresences[id];
@@ -180,7 +183,7 @@ class Presence<T = any> {
   }
 
   _resubscribe() {
-    var callbacks: any[] = [];
+    var callbacks: Array<Callback | undefined> = [];
     for (var seq in this._subscriptionCallbacksBySeq) {
       var callback = this._subscriptionCallback(seq);
       callbacks.push(callback);
@@ -194,37 +197,37 @@ class Presence<T = any> {
     });
   }
 
-  _subscriptionCallback(seq) {
+  _subscriptionCallback(seq: number | string) {
     var callback = this._subscriptionCallbacksBySeq[seq];
     delete this._subscriptionCallbacksBySeq[seq];
     return callback;
   }
 
-  _callbackOrEmit(error, callback) {
+  _callbackOrEmit(error: ShareDBError | null | undefined, callback: Callback | undefined) {
     if (callback) return util.nextTick(callback, error);
     if (error) this.emit('error', error);
   }
 
-  _createLocalPresence(id) {
+  _createLocalPresence(id: string): LocalPresence<T> {
     return new LocalPresence(this, id);
   }
 
-  _createRemotePresence(id) {
+  _createRemotePresence(id: string): RemotePresence {
     return new RemotePresence(this, id);
   }
 
-  _callEachOrEmit(callbacks, error?) {
+  _callEachOrEmit(callbacks: Array<Callback | undefined>, error?: ShareDBError | null) {
     var called = util.callEach(callbacks, error);
     if (!called && error) this.emit('error', error);
   }
 
-  _combineSubscribeCallbackWithLastAdded(callback) {
+  _combineSubscribeCallbackWithLastAdded(callback: Callback) {
     var seqs = Object.keys(this._subscriptionCallbacksBySeq);
     var lastSeq = seqs[seqs.length - 1];
     var originalCallback = this._subscriptionCallbacksBySeq[lastSeq];
     if (!originalCallback) return this._subscriptionCallbacksBySeq[lastSeq] = callback;
-    this._subscriptionCallbacksBySeq[lastSeq] = function(error) {
-      originalCallback(error);
+    this._subscriptionCallbacksBySeq[lastSeq] = function(error?: ShareDBError | null) {
+      originalCallback!(error);
       callback(error);
     };
   }

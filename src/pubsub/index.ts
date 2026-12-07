@@ -6,24 +6,26 @@ import type {BasicCallback} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
+type SubscribeCallback = (err: Error | null, stream: OpStream) => void;
+
 class PubSub {
-  prefix;
-  nextStreamId;
-  streamsCount;
+  prefix!: string | undefined;
+  nextStreamId!: number;
+  streamsCount!: number;
 
   /** Maps channel -> id -> stream */
-  streams;
+  streams!: {[channel: string]: {[id: string]: OpStream}};
 
   /** Maps channel -> true */
-  subscribed;
+  subscribed!: {[channel: string]: true};
 
   /** Maps channel -> callbacks waiting on _subscribe */
-  _subscribing;
+  _subscribing!: {[channel: string]: SubscribeCallback[]};
 
   /** Maps channel -> true while _unsubscribe is in flight */
-  _unsubscribing;
+  _unsubscribing!: {[channel: string]: true};
 
-  _defaultCallback;
+  _defaultCallback!: (err?: Error | null) => void;
 
   constructor(options?: {prefix?: string}) {
     if (!(this instanceof PubSub)) return new PubSub(options);
@@ -38,7 +40,7 @@ class PubSub {
     this._unsubscribing = Object.create(null);
 
     var pubsub = this;
-    this._defaultCallback = function(err) {
+    this._defaultCallback = function(err?: Error | null) {
       if (err) return pubsub.emit('error', err);
     };
   }
@@ -79,8 +81,7 @@ class PubSub {
     });
   }
 
-  subscribe(channel: string, callback?: (err: Error | null, stream: OpStream) => void): void;
-  subscribe(channel, callback?) {
+  subscribe(channel: string, callback?: SubscribeCallback): void {
     if (!callback) callback = this._defaultCallback;
     if (this.prefix) {
       channel = this.prefix + ' ' + channel;
@@ -102,7 +103,7 @@ class PubSub {
     this._startSubscribe(channel);
   }
 
-  _startSubscribe(channel) {
+  _startSubscribe(channel: string) {
     var pubsub = this;
     var callbacks = this._subscribing[channel];
     this._subscribe(channel, function(err) {
@@ -118,8 +119,7 @@ class PubSub {
     });
   }
 
-  publish(channels: string[], data: {[k: string]: any}, callback?: BasicCallback): void;
-  publish(channels, data, callback?) {
+  publish(channels: string[], data: {[k: string]: any}, callback?: BasicCallback): void {
     if (!callback) callback = this._defaultCallback;
     if (this.prefix) {
       for (var i = 0; i < channels.length; i++) {
@@ -138,8 +138,8 @@ class PubSub {
     }
   }
 
-  _createStream(channel) {
-    var stream = new OpStream();
+  _createStream(channel: string) {
+    var stream = new (OpStream as unknown as new () => OpStream)();
     var pubsub = this;
     stream.once('close', function() {
       pubsub._removeStream(channel, stream);
@@ -153,12 +153,12 @@ class PubSub {
     return stream;
   }
 
-  _removeStream(channel, stream) {
+  _removeStream(channel: string, stream: OpStream) {
     var map = this.streams[channel];
     if (!map) return;
 
     this.streamsCount--;
-    delete map[stream.id];
+    delete map[stream.id!];
 
     // Cleanup if this was the last subscribed stream for the channel
     if (util.hasKeys(map)) return;

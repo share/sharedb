@@ -19,7 +19,7 @@ util.inherits(OpStream, Readable);
  */
 OpStream.prototype._read = util.doNothing;
 
-OpStream.prototype.pushData = function(data) {
+OpStream.prototype.pushData = function(this: OpStream, data: OpStreamData) {
   // Ignore any messages after unsubscribe
   if (!this.open) return;
   // This data gets consumed in Agent#_subscribeToStream
@@ -39,5 +39,7 @@ export = OpStream;
 interface OpStream extends Readable {
   id: number | null;
   open: boolean;
-  pushData(data): void;
+  pushData(data: OpStreamData): void;
 }
+
+type OpStreamData = {[k: string]: any};
