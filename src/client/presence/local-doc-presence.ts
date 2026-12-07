@@ -104,6 +104,9 @@ class LocalDocPresence extends LocalPresence {
   }
 
   _transformAgainstOp(op, source) {
+    // The doc may have been deleted by an earlier 'op' listener, which already
+    // cleared our value and pending messages, so there is nothing to transform
+    if (!this._doc.type) return;
     var presence = this;
     var docDataVersion = this._doc._dataStateVersion;
 

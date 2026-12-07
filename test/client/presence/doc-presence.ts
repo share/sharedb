@@ -1401,31 +1401,37 @@ describe('DocPresence', function() {
     ], done);
   });
 
-  it('does not throw when sending pending presence after the doc was deleted', function(done) {
-    var localPresence = presence1.create('presence-1');
+  it('broadcasts null presence when the doc is deleted before pending presence is sent', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+
     async.series([
-      doc1.del.bind(doc1),
+      presence2.subscribe.bind(presence2),
       function(next) {
-        localPresence._pendingMessages = [localPresence._message()];
-        localPresence._sendPending();
-        localPresence._doc.whenNothingPending(next);
+        localPresence1.submit({index: 1}, errorHandler(done));
+        doc1.del(errorHandler(done));
+        presence2.once('receive', function(id, presence) {
+          expect(presence).to.be.null;
+          next();
+        });
       }
-    ], function(error) {
-      expect(error).to.not.exist;
-      expect(localPresence._pendingMessages).to.be.empty;
-      done();
-    });
+    ], done);
   });
 
-  it('throws a ShareDBError when transforming presence on a doc without a type', function(done) {
-    var localPresence = presence1.create('presence-1');
-    doc1.del(function(error) {
-      if (error) return done(error);
-      expect(function() {
-        localPresence._transformPresence({index: 1}, [], false);
-      }).to.throw(ShareDBError).with.property('code', 'ERR_TYPE_DOES_NOT_SUPPORT_PRESENCE');
-      done();
+  it('does not error local presence when the doc is deleted in an op event', function(done) {
+    doc1.on('op', function() {
+      doc1.del(errorHandler(done));
     });
+    var localPresence1 = presence1.create('presence-1');
+    localPresence1.on('error', done);
+
+    async.series([
+      localPresence1.submit.bind(localPresence1, {index: 3}),
+      doc1.submitOp.bind(doc1, {index: 0, value: 'x'}),
+      function(next) {
+        expect(localPresence1.value).to.be.null;
+        next();
+      }
+    ], done);
   });
 
   it('errors local presence when listening to ops on a type that does not support presence', function(done) {
