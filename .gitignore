@@ -39,6 +39,14 @@ node_modules
 package-lock.json
 jspm_packages
 
+# Compiled from src/
+/lib/
+
+# Compiled from test/**/*.ts
+/test/**/*.js
+/test/**/*.mjs
+/test/**/*.map
+
 # Don't commit generated JS bundles
 examples/**/static/dist/bundle.js
 examples/**/dist

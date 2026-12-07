@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "module": "node16",
+    "lib": ["es2015", "dom"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "sharedb": ["../.."],
+      "sharedb/*": ["../../*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.mts"]
+}

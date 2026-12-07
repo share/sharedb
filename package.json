@@ -1,8 +1,9 @@
 {
   "name": "sharedb",
-  "version": "8.0.0",
+  "version": "9.0.0-beta.1",
   "description": "JSON OT database backend",
   "main": "lib/index.js",
+  "types": "lib/index.d.ts",
   "dependencies": {
     "arraydiff": "^0.1.3",
     "async": "^3.2.4",
@@ -12,6 +13,12 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/chai": "^5.2.3",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^26.6.11",
+    "@types/sinon": "^22.0.2",
+    "@types/sinon-chai": "^4.0.1",
+    "@types/ws": "^8.18.2",
     "chai": "^6.2.2",
     "eslint": "^10.1.0",
     "eslint-config-google": "^0.14.0",
@@ -22,7 +29,9 @@
     "rich-text": "^4.1.0",
     "sharedb-legacy": "npm:sharedb@1.1.0",
     "sinon": "^22.0.0",
-    "sinon-chai": "^4.0.1"
+    "sinon-chai": "^4.0.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0"
   },
   "files": [
     "lib/",
@@ -32,8 +41,15 @@
     "docs:install": "cd docs && bundle install",
     "docs:build": "cd docs && bundle exec jekyll build",
     "docs:start": "cd docs && bundle exec jekyll serve --livereload",
+    "build": "npm run build:lib && npm run build:test",
+    "build:lib": "node -e \"require('fs').rmSync('lib', {recursive: true, force: true})\" && tsc",
+    "build:test": "node -e \"const fs = require('fs'); for (const f of fs.readdirSync('test', {recursive: true})) if (/\\.(js|mjs|map)$/.test(f)) fs.rmSync('test/' + f)\" && tsc -p test --noCheck",
+    "prepare": "npm run build",
+    "pretest": "npm run build:lib && npm run build:test -- --sourceMap",
     "test": "mocha",
-    "test-cover": "nyc --temp-dir=coverage -r text -r lcov npm test",
+    "test-cover": "npm run build:lib -- --sourceMap && npm run build:test -- --sourceMap && nyc --temp-dir=coverage -r text -r lcov mocha",
+    "pretest-types": "npm run build",
+    "test-types": "tsc -p test --noEmit && tsc -p test/types",
     "lint": "eslint",
     "lint:fix": "eslint --fix"
   },

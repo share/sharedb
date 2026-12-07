@@ -4,6 +4,7 @@ const {
     globalIgnores,
 } = require("eslint/config");
 const eslintConfigGoogle = require('eslint-config-google');
+const tseslint = require('typescript-eslint');
 
 // The ESLint ecmaVersion argument is inconsistently used. Some rules will ignore it entirely, so if the rule has
 // been set, it will still error even if it's not applicable to that version number. Since Google sets these
@@ -67,7 +68,44 @@ module.exports = defineConfig([
 
         rules: Object.assign({}, DISABLED_ES6_OPTIONS, SHAREDB_RULES),
     },
-    globalIgnores(["docs/"]),
+    globalIgnores(["docs/", "lib/", "test/**/*.js", "test/**/*.mjs"]),
+    {
+        files: ["src/**/*.ts", "test/**/*.ts", "test/**/*.mts"],
+
+        languageOptions: {
+            parser: tseslint.parser,
+            ecmaVersion: 2022,
+            sourceType: "module",
+        },
+
+        plugins: {
+            '@typescript-eslint': tseslint.plugin,
+        },
+
+        rules: {
+            'no-invalid-this': 'off',
+            '@typescript-eslint/no-invalid-this': 'error',
+            // TypeScript checks this itself (TS17009)
+            'no-this-before-super': 'off',
+            'no-unused-vars': 'off',
+            '@typescript-eslint/no-unused-vars': SHAREDB_RULES['no-unused-vars'],
+        },
+    },
+    {
+        files: ["test/types/**/*.ts", "test/types/**/*.mts"],
+
+        rules: {
+            '@typescript-eslint/no-unused-vars': 'off',
+        },
+    },
+    {
+        files: ["test/**/*.ts", "test/**/*.mts"],
+
+        rules: {
+            // Mocha binds `this` in callbacks, and TypeScript checks it (noImplicitThis)
+            '@typescript-eslint/no-invalid-this': 'off',
+        },
+    },
     {
         files: ["examples/counter-json1-vite/*.js"],
 
