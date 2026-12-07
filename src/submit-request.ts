@@ -93,6 +93,13 @@ class SubmitRequest {
       );
     }
 
+    if (!this.op.create && !this.snapshot.type) {
+      throw new ShareDBError(
+        ERROR_CODE.ERR_DOC_DOES_NOT_EXIST,
+        'Document does not exist'
+      );
+    }
+
     var typeId = this.op.create ? this.op.create.type : this.snapshot.type;
     var type = types.map[typeId];
     if (typeof type.compose !== 'function') {
