@@ -15,19 +15,8 @@ describe('projection utility methods', function() {
     it('throws on snapshots with the wrong type', function() {
       expect(function() {
         projections.projectSnapshot({}, {type: 'other', data: 123});
-      }).throw(Error);
-    });
-
-    it('throws a ShareDBError with a code and message for the wrong type', function() {
-      var error;
-      try {
-        projections.projectSnapshot({}, {type: 'other', data: 123});
-      } catch (err) {
-        error = err;
-      }
-      expect(error).instanceOf(ShareDBError);
-      expect(error.code).equal('ERR_TYPE_CANNOT_BE_PROJECTED');
-      expect(error.message).equal('Cannot project snapshots of type other');
+      }).throw(ShareDBError, 'Cannot project snapshots of type other')
+        .with.property('code', 'ERR_TYPE_CANNOT_BE_PROJECTED');
     });
 
     it('empty object filters out all properties', function() {
