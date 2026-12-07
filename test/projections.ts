@@ -408,13 +408,13 @@ describe('projection utility methods', function() {
   describe('non-truthy field values', function() {
     it('does not treat a false field as a projected field', function() {
       var op = {op: [{p: ['x', 'y'], oi: 'nope'}]};
-      expect(projections.isOpAllowed(null, {x: false}, op)).equal(false);
-      projections.projectOp({x: false}, op);
+      expect(projections.isOpAllowed(null, {x: false} as any, op)).equal(false);
+      projections.projectOp({x: false} as any, op);
       expect(op).eql({op: []});
     });
 
     it('does not treat a false field as an allowed snapshot field', function() {
-      expect(projections.isSnapshotAllowed({x: false}, {type: type, data: {x: 1}})).equal(false);
+      expect(projections.isSnapshotAllowed({x: false} as any, {type: type, data: {x: 1}})).equal(false);
     });
   });
 

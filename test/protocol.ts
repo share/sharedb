@@ -18,7 +18,7 @@ describe('protocol', function() {
       [{protocol: 1, protocolMinor: 0}, {protocol: 1, protocolMinor: 1}, false],
       [{}, '1.0', false],
       ['', '1.0', false]
-    ];
+    ] as const;
 
     FIXTURES.forEach(function(fixture) {
       var is = fixture[2] ? ' is ' : ' is not ';

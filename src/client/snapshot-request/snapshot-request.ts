@@ -1,17 +1,26 @@
 import Snapshot = require('../../snapshot');
 import emitter = require('../../emitter');
+import type ShareDBError = require('../../error');
+import type Connection = require('../connection');
+import type {SnapshotFetchByTimestampRequest, SnapshotFetchRequest, SnapshotReply} from '../../message-actions';
 
 export = SnapshotRequest;
 
 abstract class SnapshotRequest {
-  requestId;
-  connection;
-  id;
-  collection;
-  callback;
-  sent;
+  requestId: number;
+  connection: Connection;
+  id: string;
+  collection: string;
+  callback: (error: ShareDBError | null, snapshot: Snapshot) => void;
+  sent: boolean;
 
-  constructor(connection, requestId, collection, id, callback) {
+  constructor(
+    connection: Connection,
+    requestId: number,
+    collection: string,
+    id: string,
+    callback?: SnapshotRequest['callback']
+  ) {
     emitter.EventEmitter.call(this);
 
     if (typeof callback !== 'function') {
@@ -27,7 +36,7 @@ abstract class SnapshotRequest {
     this.sent = false;
   }
 
-  abstract _message();
+  abstract _message(): SnapshotFetchRequest | SnapshotFetchByTimestampRequest;
 
   send() {
     if (!this.connection.canSend) {
@@ -49,11 +58,11 @@ abstract class SnapshotRequest {
     }
   }
 
-  _handleResponse(error, message) {
+  _handleResponse(error: ShareDBError | null, message: SnapshotReply & {meta?: undefined}) {
     this.emit('ready');
 
     if (error) {
-      return this.callback(error);
+      return (this.callback as (error: ShareDBError) => void)(error);
     }
 
     var metadata = message.meta ? message.meta : null;

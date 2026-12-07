@@ -13,13 +13,39 @@ import logger = require('../logger');
 import DocPresenceEmitter = require('./presence/doc-presence-emitter');
 import protocol = require('../protocol');
 import type Agent = require('../agent');
-import type {ConnectionEventMap, ConnectionState, Snapshot, Socket, TypedEmitter} from '../sharedb';
+import type SnapshotRequest = require('./snapshot-request/snapshot-request');
+import type {
+  BulkReply,
+  BulkRequest,
+  ClientMessage,
+  DocRequest,
+  HandshakeRequest,
+  InitMessage,
+  OpRequest,
+  PingPong,
+  PresenceError,
+  PresenceSubscriptionMessage,
+  RemotePresenceRequest,
+  ServerMessage,
+  SnapshotReply
+} from '../message-actions';
+import type {
+  ConnectionEventMap,
+  ConnectionState,
+  ErrorObject,
+  PresenceMessage,
+  Snapshot,
+  Socket,
+  TypedEmitter
+} from '../sharedb';
 
 type QueryOptions<T> = {results?: Array<Doc<T>>; [option: string]: any};
+type BulkVersions = Record<string, number | null | undefined>;
+type BulkActions = Partial<Record<DocRequest['a'], BulkVersions>>;
 
 var ERROR_CODE = ShareDBError.CODES;
 
-function connectionState(socket): ConnectionState {
+function connectionState(socket: Socket): ConnectionState {
   if (socket.readyState === 0 || socket.readyState === 1) return 'connecting';
   return 'disconnected';
 }
@@ -60,18 +86,18 @@ class Connection {
   queries: Record<string, Query>;
 
   /** Maps from channel -> presence objects */
-  _presences;
+  _presences: Record<string, Presence>;
 
-  _docPresenceEmitter;
+  _docPresenceEmitter: DocPresenceEmitter;
 
   /** Map from snapshot request ID -> snapshot request */
-  _snapshotRequests;
+  _snapshotRequests: Record<string, SnapshotRequest>;
 
   /** A unique message number for the given id */
   seq: number;
 
   /** A unique message number for presence */
-  _presenceSeq;
+  _presenceSeq: number;
 
   /** Equals agent.src on the server */
   id: string | null;
@@ -85,9 +111,9 @@ class Connection {
 
   debug: boolean;
   state: ConnectionState;
-  socket;
+  socket!: Socket;
   canSend!: boolean;
-  bulk;
+  bulk?: Record<string, BulkActions> | null;
 
   constructor(socket: Socket) {
     emitter.EventEmitter.call(this);
@@ -136,7 +162,7 @@ class Connection {
    * @param socket.onmessage
    * @param socket.onerror
    */
-  bindToSocket(socket) {
+  bindToSocket(socket: Socket) {
     if (this.socket) {
       this.socket.close();
       this.socket.onmessage = null;
@@ -227,8 +253,9 @@ class Connection {
    * @param {object} message
    * @param {string} message.a action
    */
-  handleMessage(message) {
-    var err = null;
+  handleMessage(message: unknown): boolean | void;
+  handleMessage(message: ServerMessage) {
+    var err: ShareDBError | null = null;
     if (message.error) {
       err = wrapErrorData(message.error, message);
       delete message.error;
@@ -302,7 +329,7 @@ class Connection {
     }
   }
 
-  _handleBulkMessage(err, message, method) {
+  _handleBulkMessage(err: ShareDBError | null, message: BulkReply, method: '_handleFetch' | '_handleSubscribe') {
     if (message.data) {
       for (var id in message.data) {
         var dataForId = message.data[id];
@@ -339,7 +366,7 @@ class Connection {
   }
 
   /** Set the connection's state. The connection is basically a state machine. */
-  _setState(newState: ConnectionState, reason?) {
+  _setState(newState: ConnectionState, reason?: unknown) {
     if (this.state === newState) return;
 
     // I made a state diagram. The only invalid transitions are getting to
@@ -419,12 +446,12 @@ class Connection {
     this.bulk = null;
   }
 
-  _sendBulk(action, collection, values) {
+  _sendBulk(action: DocRequest['a'], collection: string, values: BulkVersions | undefined) {
     if (!values) return;
     var ids: string[] = [];
-    var versions = Object.create(null);
+    var versions: Record<string, number> = Object.create(null);
     var versionsCount = 0;
-    var versionId;
+    var versionId!: string;
     for (var id in values) {
       var value = values[id];
       if (value == null) {
@@ -437,70 +464,70 @@ class Connection {
     }
     if (ids.length === 1) {
       var id: string = ids[0];
-      this.send({a: action, c: collection, d: id});
+      this.send({a: action, c: collection, d: id} satisfies DocRequest);
     } else if (ids.length) {
-      this.send({a: 'b' + action, c: collection, b: ids});
+      this.send({a: 'b' + action as BulkRequest['a'], c: collection, b: ids} satisfies BulkRequest);
     }
     if (versionsCount === 1) {
       var version = versions[versionId];
-      this.send({a: action, c: collection, d: versionId, v: version});
+      this.send({a: action, c: collection, d: versionId, v: version} satisfies DocRequest);
     } else if (versionsCount) {
-      this.send({a: 'b' + action, c: collection, b: versions});
+      this.send({a: 'b' + action as BulkRequest['a'], c: collection, b: versions} satisfies BulkRequest);
     }
   }
 
-  _sendActions(action, doc, version?) {
+  _sendActions(action: DocRequest['a'], doc: Doc, version?: number | null) {
     // Ensure the doc is registered so that it receives the reply message
     this._addDoc(doc);
     if (this.bulk) {
       // Bulk subscribe
-      var actions = this.bulk[doc.collection] || (this.bulk[doc.collection] = Object.create(null));
-      var versions = actions[action] || (actions[action] = Object.create(null));
+      var actions: BulkActions = this.bulk[doc.collection] || (this.bulk[doc.collection] = Object.create(null));
+      var versions: BulkVersions = actions[action] || (actions[action] = Object.create(null));
       var isDuplicate = util.hasOwn(versions, doc.id);
       versions[doc.id] = version;
       return isDuplicate;
     } else {
       // Send single doc subscribe message
-      var message = {a: action, c: doc.collection, d: doc.id, v: version};
+      var message: DocRequest = {a: action, c: doc.collection, d: doc.id, v: version};
       this.send(message);
     }
   }
 
-  sendFetch(doc) {
+  sendFetch(doc: Doc) {
     return this._sendActions(ACTIONS.fetch, doc, doc.version);
   }
 
-  sendSubscribe(doc) {
+  sendSubscribe(doc: Doc) {
     return this._sendActions(ACTIONS.subscribe, doc, doc.version);
   }
 
-  sendUnsubscribe(doc) {
+  sendUnsubscribe(doc: Doc) {
     return this._sendActions(ACTIONS.unsubscribe, doc);
   }
 
-  sendOp(doc, op) {
+  sendOp(doc: Doc, op: Doc.PendingOp) {
     // Ensure the doc is registered so that it receives the reply message
     this._addDoc(doc);
-    var message: any = {
+    var message: OpRequest = {
       a: ACTIONS.op,
       c: doc.collection,
       d: doc.id,
       v: doc.version,
       src: op.src,
-      seq: op.seq,
+      seq: op.seq!,
       x: {}
     };
     if ('op' in op) message.op = op.op;
     if (op.create) message.create = op.create;
     if (op.del) message.del = op.del;
-    if (doc.submitSource) message.x.source = op.source;
+    if (doc.submitSource) message.x!.source = op.source;
     this.send(message);
   }
 
   /**
    * Sends a message down the socket
    */
-  send(message: Record<string, unknown>): void {
+  send(message: Record<string, unknown> | ClientMessage): void {
     if (this.debug) logger.info('SEND', JSON.stringify(message));
 
     this.emit('send', message);
@@ -515,7 +542,7 @@ class Connection {
       );
     }
 
-    var message = {
+    var message: PingPong = {
       a: ACTIONS.pingPong
     };
     this.send(message);
@@ -528,7 +555,7 @@ class Connection {
     this.socket.close();
   }
 
-  getExisting(collection, id) {
+  getExisting(collection: string, id: string) {
     if (this.collections[collection]) return this.collections[collection][id];
   }
 
@@ -558,13 +585,13 @@ class Connection {
    *
    * @private
    */
-  _destroyDoc(doc) {
+  _destroyDoc(doc: Doc) {
     if (!doc._wantsDestroy) return;
     util.digAndRemove(this.collections, doc.collection, doc.id);
     doc.emit('destroy');
   }
 
-  _addDoc(doc) {
+  _addDoc(doc: Doc) {
     var docs = this.collections[doc.collection];
     if (!docs) {
       docs = this.collections[doc.collection] = Object.create(null);
@@ -575,7 +602,13 @@ class Connection {
   }
 
   /** Helper for createFetchQuery and createSubscribeQuery, below. */
-  _createQuery(action, collection, q, options, callback) {
+  _createQuery<T>(
+    action: Query['action'],
+    collection: string,
+    q: any,
+    options: QueryOptions<T> | null | undefined,
+    callback: Query<T>['callback']
+  ) {
     var id = this.nextQueryId++;
     var query = new Query(action, this, id, collection, q, options, callback);
     this.queries[id] = query;
@@ -584,7 +617,7 @@ class Connection {
   }
 
   /** Internal function. Use query.destroy() to remove queries. */
-  _destroyQuery(query) {
+  _destroyQuery(query: Query) {
     delete this.queries[query.id];
   }
 
@@ -661,7 +694,7 @@ class Connection {
     util.nextTick(callback);
   }
 
-  _nothingPendingRetry(callback) {
+  _nothingPendingRetry(callback: () => void) {
     var connection = this;
     return function() {
       util.nextTick(function() {
@@ -670,7 +703,7 @@ class Connection {
     };
   }
 
-  _firstDoc(fn) {
+  _firstDoc(fn: (doc: Doc) => boolean) {
     for (var collection in this.collections) {
       var docs = this.collections[collection];
       for (var id in docs) {
@@ -682,7 +715,7 @@ class Connection {
     }
   }
 
-  _firstQuery(fn) {
+  _firstQuery(fn: (query: Query) => boolean) {
     for (var id in this.queries) {
       var query = this.queries[id];
       if (fn(query)) {
@@ -724,7 +757,12 @@ class Connection {
     version: number | null,
     callback: (error: ShareDBError | null, snapshot: Snapshot) => void
   ): void;
-  fetchSnapshot(collection, id, version, callback?) {
+  fetchSnapshot(
+    collection: string,
+    id: string,
+    version: number | null | SnapshotRequest['callback'],
+    callback?: SnapshotRequest['callback']
+  ) {
     if (typeof version === 'function') {
       callback = version;
       version = null;
@@ -763,7 +801,12 @@ class Connection {
     timestamp: number | null,
     callback: (error: ShareDBError | null, snapshot: Snapshot) => void
   ): void;
-  fetchSnapshotByTimestamp(collection, id, timestamp, callback?) {
+  fetchSnapshotByTimestamp(
+    collection: string,
+    id: string,
+    timestamp: number | null | SnapshotRequest['callback'],
+    callback?: SnapshotRequest['callback']
+  ) {
     if (typeof timestamp === 'function') {
       callback = timestamp;
       timestamp = null;
@@ -775,14 +818,14 @@ class Connection {
     snapshotRequest.send();
   }
 
-  _handleSnapshotFetch(error, message) {
+  _handleSnapshotFetch(error: ShareDBError | null, message: SnapshotReply) {
     var snapshotRequest = this._snapshotRequests[message.id];
     if (!snapshotRequest) return;
     delete this._snapshotRequests[message.id];
     snapshotRequest._handleResponse(error, message);
   }
 
-  _handleLegacyInit(message) {
+  _handleLegacyInit(message: InitMessage) {
     // If the protocol is at least 1.1, we want to use the
     // new handshake protocol. Let's send a handshake initialize, because
     // we now know the server is ready. If we've already sent it, we'll
@@ -797,20 +840,20 @@ class Connection {
       id: this.id,
       protocol: protocol.major,
       protocolMinor: protocol.minor
-    });
+    } satisfies HandshakeRequest);
   }
 
-  _handleHandshake(error, message) {
+  _handleHandshake(error: ShareDBError | null, message: InitMessage) {
     if (error) return this.emit('error', error);
     this._initialize(message);
   }
 
-  _handlePingPong(error) {
+  _handlePingPong(error: ShareDBError | null) {
     if (error) return this.emit('error', error);
     this.emit('pong');
   }
 
-  _initialize(message) {
+  _initialize(message: InitMessage) {
     if (this.state !== 'connecting') return;
 
     if (message.protocol !== protocol.major) {
@@ -838,7 +881,7 @@ class Connection {
 
   getPresence(channel: string): Presence {
     var connection = this;
-    var presence = util.digOrCreate(this._presences, channel, function() {
+    var presence: Presence = util.digOrCreate(this._presences, channel, function() {
       return new Presence(connection, channel);
     });
     presence._wantsDestroy = false;
@@ -848,49 +891,49 @@ class Connection {
   getDocPresence(collection: string, id: string): Presence {
     var channel = DocPresence.channel(collection, id);
     var connection = this;
-    var presence = util.digOrCreate(this._presences, channel, function() {
+    var presence: Presence = util.digOrCreate(this._presences, channel, function() {
       return new DocPresence(connection, collection, id);
     });
     presence._wantsDestroy = false;
     return presence;
   }
 
-  _sendPresenceAction(action, seq, presence) {
+  _sendPresenceAction(action: PresenceSubscriptionMessage['a'], seq: number, presence: Presence) {
     // Ensure the presence is registered so that it receives the reply message
     this._addPresence(presence);
-    var message = {a: action, ch: presence.channel, seq: seq};
+    var message: PresenceSubscriptionMessage = {a: action, ch: presence.channel, seq: seq};
     this.send(message);
     return message.seq;
   }
 
-  _addPresence(presence) {
+  _addPresence(presence: Presence) {
     util.digOrCreate(this._presences, presence.channel, function() {
       return presence;
     });
   }
 
-  _requestRemotePresence(channel) {
-    this.send({a: ACTIONS.presenceRequest, ch: channel});
+  _requestRemotePresence(channel: string) {
+    this.send({a: ACTIONS.presenceRequest, ch: channel} satisfies RemotePresenceRequest);
   }
 
-  _handlePresenceSubscribe(error, message) {
-    var presence = util.dig(this._presences, message.ch);
+  _handlePresenceSubscribe(error: ShareDBError | null, message: PresenceSubscriptionMessage) {
+    var presence: Presence | undefined = util.dig(this._presences, message.ch);
     if (presence) presence._handleSubscribe(error, message.seq);
   }
 
-  _handlePresenceUnsubscribe(error, message) {
-    var presence = util.dig(this._presences, message.ch);
+  _handlePresenceUnsubscribe(error: ShareDBError | null, message: PresenceSubscriptionMessage) {
+    var presence: Presence | undefined = util.dig(this._presences, message.ch);
     if (presence) presence._handleUnsubscribe(error, message.seq);
   }
 
-  _handlePresence(error, message) {
-    var presence = util.dig(this._presences, message.ch);
-    if (presence) presence._receiveUpdate(error, message);
+  _handlePresence(error: ShareDBError | null, message: PresenceMessage | PresenceError) {
+    var presence: Presence | undefined = util.dig(this._presences, message.ch);
+    if (presence) presence._receiveUpdate(error, message as PresenceMessage);
   }
 
-  _handlePresenceRequest(error, message) {
-    var presence = util.dig(this._presences, message.ch);
-    if (presence) presence._broadcastAllLocalPresence(error);
+  _handlePresenceRequest(error: ShareDBError | null, message: RemotePresenceRequest) {
+    var presence: Presence | undefined = util.dig(this._presences, message.ch);
+    if (presence) presence._broadcastAllLocalPresence(error, message);
   }
 }
 
@@ -899,9 +942,9 @@ interface Connection extends TypedEmitter<ConnectionEventMap> {}
 emitter.mixin(Connection);
 
 
-function wrapErrorData(errorData, fullMessage?) {
+function wrapErrorData(errorData: ErrorObject, fullMessage?: ServerMessage) {
   // wrap in Error object so can be passed through event emitters
-  var err: any = new Error(errorData.message);
+  var err = new Error(errorData.message) as ShareDBError & {data?: ServerMessage};
   err.code = errorData.code;
   if (fullMessage) {
     // Add the message data to the error object for more context
@@ -910,10 +953,10 @@ function wrapErrorData(errorData, fullMessage?) {
   return err;
 }
 
-function hasPending(object) {
+function hasPending(object: {hasPending(): boolean}) {
   return object.hasPending();
 }
 
-function hasWritePending(object) {
+function hasWritePending(object: {hasWritePending(): boolean}) {
   return object.hasWritePending();
 }
