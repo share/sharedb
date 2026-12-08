@@ -1401,6 +1401,39 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('broadcasts null presence when the doc is deleted before pending presence is sent', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+
+    async.series([
+      presence2.subscribe.bind(presence2),
+      function(next) {
+        localPresence1.submit({index: 1}, errorHandler(done));
+        doc1.del(errorHandler(done));
+        presence2.once('receive', function(id, presence) {
+          expect(presence).to.be.null;
+          next();
+        });
+      }
+    ], done);
+  });
+
+  it('does not error local presence when the doc is deleted in an op event', function(done) {
+    doc1.on('op', function() {
+      doc1.del(errorHandler(done));
+    });
+    var localPresence1 = presence1.create('presence-1');
+    localPresence1.on('error', done);
+
+    async.series([
+      localPresence1.submit.bind(localPresence1, {index: 3}),
+      doc1.submitOp.bind(doc1, {index: 0, value: 'x'}),
+      function(next) {
+        expect(localPresence1.value).to.be.null;
+        next();
+      }
+    ], done);
+  });
+
   it('errors local presence when listening to ops on a type that does not support presence', function(done) {
     var jsonDoc = connection1.get('books', 'emma');
     var jsonPresence = connection1.getDocPresence('books', 'emma');
