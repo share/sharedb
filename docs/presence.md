@@ -91,6 +91,8 @@ To stop a client receiving presence, reject the update in the [`'sendPresence'`]
 {: .warn }
 Rejecting updates in `'sendPresence'` only stops them reaching the client if you set the [`doNotForwardSendPresenceErrorsToClient`]({{ site.baseurl }}{% link api/backend.md %}#options) option. Otherwise, the client is sent an error for each rejected update, including its presence ID. With the option set, each rejected update is passed to the `errorHandler` instead, which logs it by default.
 
+Only subscribers can make other subscribers re-send their presence, which happens when they subscribe and when they send catch-up requests. Rejecting in `'sendPresence'` hides the re-sent presence from the client, but doesn't stop the clients re-submitting it. If your app needs to avoid that work, reject the `ps` message for the channel in the [`'receive'`]({{ site.baseurl }}{% link middleware/actions.md %}#receive) middleware.
+
 ### Who can send presence
 
 ShareDB rejects typed presence whose collection and document ID don't match its channel. It also only broadcasts typed presence if the client can read the document, as determined by the [`'readSnapshots'`]({{ site.baseurl }}{% link middleware/actions.md %}#readsnapshots) middleware. This is checked when the client starts sending presence on the document, not on every update.

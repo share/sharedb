@@ -640,6 +640,7 @@ class Agent<TCustom = any> {
         case ACTIONS.presenceUnsubscribe:
           return this._unsubscribePresence(request.ch, request.seq, callback);
         case ACTIONS.presenceRequest:
+          if (!this.subscribedPresences[request.ch]) return callback();
           return this._requestPresence(request.ch, callback);
         case ACTIONS.pingPong:
           return this._pingPong(callback);
