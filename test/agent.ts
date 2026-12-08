@@ -418,7 +418,6 @@ describe('Agent', function() {
   describe('presence requests', function() {
     var subscriber;
     var requester;
-    var requests;
 
     beforeEach(function(done) {
       backend.close(function(error) {
@@ -426,41 +425,48 @@ describe('Agent', function() {
         backend = new Backend({presence: true});
         subscriber = backend.connect();
         requester = backend.connect();
-        requests = [];
-        subscriber.on('receive', function(request) {
-          if (request.data && request.data.a === ACTIONS.presenceRequest) requests.push(request.data);
-        });
         var presence = subscriber.getPresence('room');
         presence.subscribe(done);
       });
     });
 
-    function sendRequest(callback) {
-      requester.once('receive', function(request) {
-        if (request.data && request.data.a === ACTIONS.presenceRequest) {
-          // Give the request time to reach the other agent
-          setTimeout(callback, 20);
-        }
+    function onRequests(listener) {
+      subscriber.on('receive', function(request) {
+        if (request.data && request.data.a === ACTIONS.presenceRequest) listener(request.data);
       });
-      requester._requestRemotePresence('room');
     }
 
     it('does not forward a request from an agent that is not subscribed to the channel', function(done) {
-      sendRequest(function() {
-        expect(requests).to.have.length(0);
+      var messages: any[] = [];
+      subscriber.on('receive', function(request) {
+        messages.push(request.data);
+      });
+      var presence = subscriber.getPresence('room');
+      presence.once('receive', function() {
+        var actions = messages.map(function(message) {
+          return message.a;
+        });
+        expect(actions).to.not.include(ACTIONS.presenceRequest);
+        expect(actions).to.include(ACTIONS.presence);
         done();
+      });
+      // The request is not allowed, but presence on the same channel is, so we know when to stop waiting
+      requester._requestRemotePresence('room');
+      requester.getPresence('room').create('requester').submit({name: 'Requester'}, function(error) {
+        if (error) done(error);
       });
     });
 
     it('forwards a request from an agent that is subscribed to the channel', function(done) {
-      var requesterPresence = requester.getPresence('room');
-      requesterPresence.subscribe(function(error) {
+      var count = 0;
+      onRequests(function() {
+        count++;
+        // One from the subscribe itself, and one from the explicit request
+        if (count === 2) done();
+      });
+      requester.getPresence('room').subscribe(function(error) {
         if (error) return done(error);
-        requests.length = 0;
-        sendRequest(function() {
-          expect(requests).to.have.length(1);
-          done();
-        });
+        requester._requestRemotePresence('room');
       });
     });
   });
