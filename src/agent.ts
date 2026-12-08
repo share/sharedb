@@ -640,6 +640,9 @@ class Agent<TCustom = any> {
         case ACTIONS.presenceUnsubscribe:
           return this._unsubscribePresence(request.ch, request.seq, callback);
         case ACTIONS.presenceRequest:
+          // Only a subscriber can make the channel re-send its presence. Otherwise any client could trigger a
+          // round of presence submissions and broadcasts for a channel it has no access to
+          if (!this.subscribedPresences[request.ch]) return callback();
           return this._requestPresence(request.ch, callback);
         case ACTIONS.pingPong:
           return this._pingPong(callback);

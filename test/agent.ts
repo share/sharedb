@@ -415,6 +415,56 @@ describe('Agent', function() {
     });
   });
 
+  describe('presence requests', function() {
+    var subscriber;
+    var requester;
+    var requests;
+
+    beforeEach(function(done) {
+      backend.close(function(error) {
+        if (error) return done(error);
+        backend = new Backend({presence: true});
+        subscriber = backend.connect();
+        requester = backend.connect();
+        requests = [];
+        subscriber.on('receive', function(request) {
+          if (request.data && request.data.a === ACTIONS.presenceRequest) requests.push(request.data);
+        });
+        var presence = subscriber.getPresence('room');
+        presence.subscribe(done);
+      });
+    });
+
+    function sendRequest(callback) {
+      requester.once('receive', function(request) {
+        if (request.data && request.data.a === ACTIONS.presenceRequest) {
+          // Give the request time to reach the other agent
+          setTimeout(callback, 20);
+        }
+      });
+      requester._requestRemotePresence('room');
+    }
+
+    it('does not forward a request from an agent that is not subscribed to the channel', function(done) {
+      sendRequest(function() {
+        expect(requests).to.have.length(0);
+        done();
+      });
+    });
+
+    it('forwards a request from an agent that is subscribed to the channel', function(done) {
+      var requesterPresence = requester.getPresence('room');
+      requesterPresence.subscribe(function(error) {
+        if (error) return done(error);
+        requests.length = 0;
+        sendRequest(function() {
+          expect(requests).to.have.length(1);
+          done();
+        });
+      });
+    });
+  });
+
   describe('cleanup', function() {
     var connection;
 
