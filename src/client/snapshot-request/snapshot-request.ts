@@ -65,7 +65,7 @@ abstract class SnapshotRequest {
       return (this.callback as (error: ShareDBError) => void)(error);
     }
 
-    var metadata = message.meta ? message.meta : null;
+    var metadata = message.m ? message.m : null;
     var snapshot = new Snapshot(this.id, message.v, message.type, message.data, metadata);
 
     this.callback(null, snapshot);

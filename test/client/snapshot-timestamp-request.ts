@@ -512,6 +512,7 @@ describe('SnapshotTimestampRequest', function() {
 
             expect(snapshot.v).to.equal(2);
             expect(snapshot.data).to.eql({title: 'To Kill a Mocking Bird', author: 'Harper Lea'});
+            expect(snapshot.m).to.include({ctime: day1, mtime: day2});
             done();
           });
       });
