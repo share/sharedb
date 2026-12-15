@@ -1,4 +1,7 @@
 import ShareDBError = require('./error');
+import type Agent = require('./agent');
+import type Backend = require('./backend');
+import type {Snapshot} from './sharedb';
 
 export = ReadSnapshotsRequest;
 
@@ -11,22 +14,22 @@ export = ReadSnapshotsRequest;
  *   performed
  */
 class ReadSnapshotsRequest {
-  collection;
-  snapshots;
-  snapshotType;
+  collection: string;
+  snapshots: Snapshot[];
+  snapshotType: Backend.middleware.SnapshotType;
 
   /** Added by Backend#trigger */
-  action;
+  action: keyof Backend.middleware.ActionContextMap | null;
 
-  agent;
-  backend;
+  agent: Agent | null;
+  backend: Backend | null;
 
   /**
    * Map of doc id to error: `{[docId: string]: string | Error}`
    */
-  _idToError;
+  _idToError: {[docId: string]: string | Error} | null;
 
-  constructor(collection, snapshots, snapshotType) {
+  constructor(collection: string, snapshots: Snapshot[], snapshotType: Backend.middleware.SnapshotType) {
     this.collection = collection;
     this.snapshots = snapshots;
     this.snapshotType = snapshotType;
@@ -53,9 +56,9 @@ class ReadSnapshotsRequest {
    * @see ShareDBError.CODES.ERR_SNAPSHOT_READ_SILENT_REJECTION
    * @see ShareDBError.CODES.ERR_SNAPSHOT_READS_REJECTED
    */
-  rejectSnapshotRead(snapshot, error) {
+  rejectSnapshotRead(snapshot: Snapshot, error: string | Error) {
     if (!this._idToError) {
-      this._idToError = Object.create(null);
+      this._idToError = Object.create(null) as {[docId: string]: string | Error};
     }
     this._idToError[snapshot.id] = error;
   }
@@ -70,11 +73,11 @@ class ReadSnapshotsRequest {
    * @param {Snapshot} snapshot
    * @param {string} errorMessage
    */
-  rejectSnapshotReadSilent(snapshot, errorMessage) {
+  rejectSnapshotReadSilent(snapshot: Snapshot, errorMessage: string) {
     this.rejectSnapshotRead(snapshot, this.silentRejectionError(errorMessage));
   }
 
-  silentRejectionError(errorMessage) {
+  silentRejectionError(errorMessage: string) {
     return new ShareDBError(ShareDBError.CODES.ERR_SNAPSHOT_READ_SILENT_REJECTION, errorMessage);
   }
 
@@ -102,7 +105,7 @@ class ReadSnapshotsRequest {
 
     // Single snapshot with error is treated as a full error.
     if (snapshots.length === 1) {
-      var snapshotError = idToError[snapshots[0].id];
+      var snapshotError = idToError![snapshots[0].id];
       if (snapshotError) {
         return snapshotError;
       } else {

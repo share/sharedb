@@ -1,8 +1,12 @@
 import MilestoneDB = require('./index');
 import ShareDBError = require('../error');
 import util = require('../util');
+import type {BasicCallback, Snapshot} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
+
+type SnapshotCallback = (error: Error | null, snapshot?: Snapshot) => void;
+type BreakCondition = (currentSnapshot: Snapshot | undefined, nextSnapshot: Snapshot) => boolean;
 
 export = MemoryMilestoneDB;
 
@@ -19,15 +23,15 @@ export = MemoryMilestoneDB;
  */
 class MemoryMilestoneDB extends MilestoneDB {
   /** Map from collection name -> doc id -> array of milestone snapshots */
-  _milestoneSnapshots;
+  _milestoneSnapshots: {[collection: string]: {[id: string]: Snapshot[]}};
 
-  constructor(options?) {
+  constructor(options?: ConstructorParameters<typeof MilestoneDB>[0]) {
     super(options);
 
     this._milestoneSnapshots = Object.create(null);
   }
 
-  getMilestoneSnapshot(collection, id, version, callback) {
+  getMilestoneSnapshot(collection: string, id: string, version: number | null, callback: SnapshotCallback) {
     if (!this._isValidVersion(version)) {
       return util.nextTick(callback, new ShareDBError(ERROR_CODE.ERR_MILESTONE_ARGUMENT_INVALID, 'Invalid version'));
     }
@@ -36,8 +40,8 @@ class MemoryMilestoneDB extends MilestoneDB {
     this._findMilestoneSnapshot(collection, id, predicate, callback);
   }
 
-  saveMilestoneSnapshot(collection, snapshot, callback?) {
-    callback = callback || function(this: MemoryMilestoneDB, error) {
+  saveMilestoneSnapshot(collection: string, snapshot: Snapshot, callback?: BasicCallback) {
+    callback = callback || function(this: MemoryMilestoneDB, error?: Error | null) {
       if (error) return this.emit('error', error);
       this.emit('save', collection, snapshot);
     }.bind(this);
@@ -54,7 +58,12 @@ class MemoryMilestoneDB extends MilestoneDB {
     util.nextTick(callback, null);
   }
 
-  getMilestoneSnapshotAtOrBeforeTime(collection, id, timestamp, callback) {
+  getMilestoneSnapshotAtOrBeforeTime(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback: SnapshotCallback
+  ) {
     if (!this._isValidTimestamp(timestamp)) {
       return util.nextTick(callback, new ShareDBError(ERROR_CODE.ERR_MILESTONE_ARGUMENT_INVALID, 'Invalid timestamp'));
     }
@@ -63,7 +72,12 @@ class MemoryMilestoneDB extends MilestoneDB {
     this._findMilestoneSnapshot(collection, id, filter, callback);
   }
 
-  getMilestoneSnapshotAtOrAfterTime(collection, id, timestamp, callback) {
+  getMilestoneSnapshotAtOrAfterTime(
+    collection: string,
+    id: string,
+    timestamp: number | null,
+    callback: SnapshotCallback
+  ) {
     if (!this._isValidTimestamp(timestamp)) {
       return util.nextTick(callback, new ShareDBError(ERROR_CODE.ERR_MILESTONE_ARGUMENT_INVALID, 'Invalid timestamp'));
     }
@@ -73,7 +87,7 @@ class MemoryMilestoneDB extends MilestoneDB {
       if (error) return util.nextTick(callback, error);
 
       var mtime = snapshot && snapshot.m && snapshot.m.mtime;
-      if (timestamp !== null && mtime < timestamp) {
+      if (timestamp !== null && mtime! < timestamp) {
         snapshot = undefined;
       }
 
@@ -81,7 +95,7 @@ class MemoryMilestoneDB extends MilestoneDB {
     });
   }
 
-  _findMilestoneSnapshot(collection, id, breakCondition, callback) {
+  _findMilestoneSnapshot(collection: string, id: string, breakCondition: BreakCondition, callback: SnapshotCallback) {
     if (!collection) {
       return util.nextTick(
         callback, new ShareDBError(ERROR_CODE.ERR_MILESTONE_ARGUMENT_INVALID, 'Missing collection')
@@ -104,14 +118,14 @@ class MemoryMilestoneDB extends MilestoneDB {
     util.nextTick(callback, null, milestoneSnapshot);
   }
 
-  _getMilestoneSnapshotsSync(collection, id) {
+  _getMilestoneSnapshotsSync(collection: string, id: string) {
     var collectionSnapshots = this._milestoneSnapshots[collection] ||
       (this._milestoneSnapshots[collection] = Object.create(null));
     return collectionSnapshots[id] || (collectionSnapshots[id] = []);
   }
 }
 
-function versionLessThanOrEqualTo(version) {
+function versionLessThanOrEqualTo(version: number | null): BreakCondition {
   return function(currentSnapshot, nextSnapshot) {
     if (version === null) {
       return false;
@@ -121,24 +135,24 @@ function versionLessThanOrEqualTo(version) {
   };
 }
 
-function timestampGreaterThanOrEqualTo(timestamp) {
+function timestampGreaterThanOrEqualTo(timestamp: number | null): BreakCondition {
   return function(currentSnapshot) {
     if (timestamp === null) {
       return false;
     }
 
     var mtime = currentSnapshot && currentSnapshot.m && currentSnapshot.m.mtime;
-    return mtime >= timestamp;
+    return mtime! >= timestamp;
   };
 }
 
-function timestampLessThanOrEqualTo(timestamp) {
+function timestampLessThanOrEqualTo(timestamp: number | null): BreakCondition {
   return function(currentSnapshot, nextSnapshot) {
     if (timestamp === null) {
       return !!currentSnapshot;
     }
 
     var mtime = nextSnapshot && nextSnapshot.m && nextSnapshot.m.mtime;
-    return mtime > timestamp;
+    return mtime! > timestamp;
   };
 }

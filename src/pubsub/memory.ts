@@ -1,5 +1,6 @@
 import PubSub = require('./index');
 import util = require('../util');
+import type {BasicCallback} from '../sharedb';
 
 /**
  * In-memory ShareDB pub/sub
@@ -11,21 +12,21 @@ import util = require('../util');
  * processes are desired. No pub/sub APIs are adapter specific.
  */
 class MemoryPubSub extends PubSub {
-  constructor(options?) {
+  constructor(options?: ConstructorParameters<typeof PubSub>[0]) {
     // @ts-expect-error TS17009 doesn't apply to our ES5 output
     if (!(this instanceof MemoryPubSub)) return new MemoryPubSub(options);
     super(options);
   }
 
-  _subscribe(channel, callback) {
+  _subscribe(channel: string, callback: BasicCallback) {
     util.nextTick(callback);
   }
 
-  _unsubscribe(channel, callback) {
+  _unsubscribe(channel: string, callback: BasicCallback) {
     util.nextTick(callback);
   }
 
-  _publish(channels, data, callback) {
+  _publish(channels: string[], data: any, callback: BasicCallback) {
     var pubsub = this;
     util.nextTick(function() {
       for (var i = 0; i < channels.length; i++) {

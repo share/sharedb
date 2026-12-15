@@ -1,9 +1,20 @@
 import emitter = require('../emitter');
 import {ACTIONS} from '../message-actions';
 import util = require('../util');
+import type ShareDBError = require('../error');
 import type Connection = require('./connection');
 import type Doc = require('./doc');
-import type {Callback, QueryEventMap, RequestQuery, TypedEmitter} from '../sharedb';
+import type {
+  QueryDiff,
+  QueryReply,
+  QueryRequest,
+  QueryRequestOptions,
+  QueryResultData,
+  QueryUnsubscribeRequest
+} from '../message-actions';
+import type {Callback, IngestibleSnapshot, QueryEventMap, RequestQuery, TypedEmitter} from '../sharedb';
+
+type QueryCallback<T> = (err: ShareDBError | null, results: Array<Doc<T>>, extra?: any) => void;
 
 // Queries are live requests to the database for particular sets of fields.
 //
@@ -32,13 +43,21 @@ class Query<T = any> {
   extra: any;
 
   /** Options to pass through with the query */
-  options;
+  options: QueryRequestOptions | null | undefined;
 
-  callback;
+  callback: QueryCallback<T> | null | undefined;
   ready: boolean;
   sent: boolean;
 
-  constructor(action, connection, id, collection, query, options, callback) {
+  constructor(
+    action: Query['action'],
+    connection: Connection,
+    id: number,
+    collection: string,
+    query: RequestQuery,
+    options: (QueryRequestOptions & {results?: Array<Doc<T>>}) | null | undefined,
+    callback: Query<T>['callback']
+  ) {
     emitter.EventEmitter.call(this);
 
     this.action = action;
@@ -75,7 +94,7 @@ class Query<T = any> {
   send() {
     if (!this.connection.canSend) return;
 
-    var message: any = {
+    var message: QueryRequest = {
       a: this.action,
       id: this.id,
       c: this.collection,
@@ -87,7 +106,7 @@ class Query<T = any> {
     if (this.results) {
       // Collect the version of all the documents in the current result set so we
       // don't need to be sent their snapshots again.
-      var results: any[] = [];
+      var results: Array<[string, number | null]> = [];
       for (var i = 0; i < this.results.length; i++) {
         var doc = this.results[i];
         results.push([doc.id, doc.version]);
@@ -105,7 +124,7 @@ class Query<T = any> {
    */
   destroy(callback?: Callback): void {
     if (this.connection.canSend && this.action === ACTIONS.querySubscribe) {
-      this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id});
+      this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id} satisfies QueryUnsubscribeRequest);
     }
     this.connection._destroyQuery(this);
     // There is a callback for consistency, but we don't actually wait for the
@@ -121,17 +140,17 @@ class Query<T = any> {
     }
   }
 
-  _handleFetch(err, data, extra) {
+  _handleFetch(err: ShareDBError | null, data: QueryReply['data'], extra: any) {
     // Once a fetch query gets its data, it is destroyed.
     this.connection._destroyQuery(this);
     this._handleResponse(err, data, extra);
   }
 
-  _handleSubscribe(err, data, extra) {
+  _handleSubscribe(err: ShareDBError | null, data: QueryReply['data'], extra: any) {
     this._handleResponse(err, data, extra);
   }
 
-  _handleResponse(err, data, extra) {
+  _handleResponse(err: ShareDBError | null, data: QueryReply['data'], extra: any) {
     var callback = this.callback;
     this.callback = null;
     if (err) return this._finishResponse(err, callback);
@@ -139,7 +158,7 @@ class Query<T = any> {
 
     var query = this;
     var wait = 1;
-    var finish = function(err?) {
+    var finish = function(err?: ShareDBError | null) {
       if (err) return query._finishResponse(err, callback);
       if (--wait) return;
       query._finishResponse(null, callback);
@@ -154,54 +173,57 @@ class Query<T = any> {
         wait++;
         var snapshot = data[id];
         var doc = this.connection.get(snapshot.c || this.collection, id);
-        doc.ingestSnapshot(snapshot, finish);
+        doc.ingestSnapshot(snapshot as IngestibleSnapshot, finish);
       }
     }
 
     finish();
   }
 
-  _ingestSnapshots(snapshots, finish?) {
-    var results: any[] = [];
+  _ingestSnapshots(snapshots: QueryResultData[], finish?: Callback) {
+    var results: Array<Doc<T>> = [];
     for (var i = 0; i < snapshots.length; i++) {
       var snapshot = snapshots[i];
       var doc = this.connection.get(snapshot.c || this.collection, snapshot.d);
-      doc.ingestSnapshot(snapshot, finish);
+      doc.ingestSnapshot(snapshot as IngestibleSnapshot, finish);
       results.push(doc);
     }
     return results;
   }
 
-  _finishResponse(err, callback) {
+  _finishResponse(err: ShareDBError | null, callback: Query<T>['callback']) {
     this.emit('ready');
     this.ready = true;
     if (err) {
       this.connection._destroyQuery(this);
-      return util.callbackOrEmit(this, err, callback);
+      return util.callbackOrEmit(this, err, callback as ((err: ShareDBError) => void) | undefined);
     }
     if (callback) callback(null, this.results, this.extra);
   }
 
-  _handleError(err) {
+  _handleError(err: ShareDBError) {
     this.emit('error', err);
   }
 
-  _handleDiff(diff) {
+  _handleDiff(diff: Array<QueryDiff<QueryResultData | Doc<T>>>) {
     // We need to go through the list twice. First, we'll ingest all the new
     // documents. After that we'll emit events and actually update our list.
     // This avoids race conditions around setting documents to be subscribed &
     // unsubscribing documents in event callbacks.
     for (var i = 0; i < diff.length; i++) {
       var d = diff[i];
-      if (d.type === 'insert') d.values = this._ingestSnapshots(d.values);
+      if (d.type === 'insert') d.values = this._ingestSnapshots(d.values as QueryResultData[]);
     }
 
     for (var i = 0; i < diff.length; i++) {
       var d = diff[i];
       switch (d.type) {
         case 'insert':
-          var newDocs = d.values;
-          Array.prototype.splice.apply(this.results, [d.index, 0].concat(newDocs) as [number, number, ...any[]]);
+          var newDocs = d.values as Array<Doc<T>>;
+          Array.prototype.splice.apply(
+            this.results,
+            ([d.index, 0] as unknown[]).concat(newDocs) as [number, number, ...any[]]
+          );
           this.emit('insert', newDocs, d.index);
           break;
         case 'remove':
@@ -212,7 +234,10 @@ class Query<T = any> {
         case 'move':
           var howMany = d.howMany || 1;
           var docs = this.results.splice(d.from, howMany);
-          Array.prototype.splice.apply(this.results, [d.to, 0].concat(docs) as [number, number, ...any[]]);
+          Array.prototype.splice.apply(
+            this.results,
+            ([d.to, 0] as unknown[]).concat(docs) as [number, number, ...any[]]
+          );
           this.emit('move', docs, d.from, d.to);
           break;
       }
@@ -221,7 +246,7 @@ class Query<T = any> {
     this.emit('changed', this.results);
   }
 
-  _handleExtra(extra) {
+  _handleExtra(extra: any) {
     this.extra = extra;
     this.emit('extra', extra);
   }

@@ -1,14 +1,16 @@
 import async = require('async');
 import ShareDBError = require('../error');
+import type {AnyOp} from '../ot';
 import type {BasicCallback, DBQueryCallback, ProjectionFields, Snapshot} from '../sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
 class DB {
   /** pollDebounce is the minimum time in ms between query polls */
-  pollDebounce;
+  pollDebounce: number | undefined;
+  pollInterval?: number;
 
-  constructor(options?) {
+  constructor(options?: {pollDebounce?: number; [option: string]: unknown}) {
     this.pollDebounce = options && options.pollDebounce;
   }
 
@@ -51,7 +53,7 @@ class DB {
     options: any,
     callback: (...args: any[]) => any
   ): void {
-    var results = Object.create(null);
+    var results: {[id: string]: Snapshot} = Object.create(null);
     var db = this;
     async.each(ids, function(id, eachCb) {
       db.getSnapshot(collection, id, fields, options, function(err, snapshot) {
@@ -89,11 +91,11 @@ class DB {
   }
 
   getOpsBulk(collection: string, fromMap: any, toMap: any, options: any, callback: (...args: any[]) => any): void {
-    var results = Object.create(null);
+    var results: {[id: string]: AnyOp[]} = Object.create(null);
     var db = this;
-    async.forEachOf(fromMap, function(from, id, eachCb) {
+    async.forEachOf(fromMap as {[id: string]: number | null}, function(from, id, eachCb) {
       var to = toMap && toMap[id];
-      db.getOps(collection, id, from, to, options, function(err, ops) {
+      db.getOps(collection, id as string, from, to, options, function(err, ops) {
         if (err) return eachCb(err);
         results[id] = ops;
         eachCb();
@@ -131,7 +133,13 @@ class DB {
     options: any,
     callback: DBQueryCallback
   ): void;
-  query(collection, query, fields, options, callback) {
+  query(
+    collection: string,
+    query: any,
+    fields: Readonly<ProjectionFields> | undefined,
+    options: any,
+    callback: (err: Error | null, ...results: any[]) => void
+  ) {
     callback(new ShareDBError(ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED, 'query DB method unimplemented'));
   }
 

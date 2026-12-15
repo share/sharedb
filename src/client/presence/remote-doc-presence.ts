@@ -1,23 +1,36 @@
 import RemotePresence = require('./remote-presence');
 import ot = require('../../ot');
+import type Doc = require('../doc');
+import type DocPresence = require('./doc-presence');
+import type DocPresenceEmitter = require('./doc-presence-emitter');
+import type {AnyOp} from '../../ot';
+import type {Callback, DocEventMap, PresenceMessage} from '../../sharedb';
+
+type DocPresenceMessage = PresenceMessage & {v: number};
+
+interface CachedOp {
+  op: AnyOp | null;
+  isOwnOp: boolean | undefined;
+}
 
 export = RemoteDocPresence;
 
 class RemoteDocPresence extends RemotePresence {
-  collection;
-  id;
-  src;
-  presenceVersion;
-  _doc;
-  _emitter;
-  _pending;
-  _opCache;
-  _pendingSetPending;
-  _opHandler;
-  _createDelHandler;
-  _loadHandler;
+  declare presence: DocPresence;
+  collection: string;
+  id: string;
+  src: string | null;
+  presenceVersion: number | null;
+  _doc: Doc;
+  _emitter: DocPresenceEmitter;
+  _pending: DocPresenceMessage | null;
+  _opCache: CachedOp[] | null;
+  _pendingSetPending: boolean;
+  _opHandler: DocEventMap<any>['op'];
+  _createDelHandler: () => void;
+  _loadHandler: () => void;
 
-  constructor(presence, presenceId) {
+  constructor(presence: DocPresence, presenceId: string) {
     super(presence, presenceId);
 
     this.collection = this.presence.collection;
@@ -37,14 +50,14 @@ class RemoteDocPresence extends RemotePresence {
     this._registerWithDoc();
   }
 
-  receiveUpdate(message) {
+  receiveUpdate(message: DocPresenceMessage) {
     if (this._pending && message.pv < this._pending.pv) return;
     this.src = message.src;
     this._pending = message;
     this._setPendingPresence();
   }
 
-  destroy(callback) {
+  destroy(callback?: Callback) {
     this._emitter.removeEventListener(this._doc, 'op', this._opHandler);
     this._emitter.removeEventListener(this._doc, 'create', this._createDelHandler);
     this._emitter.removeEventListener(this._doc, 'del', this._createDelHandler);
@@ -67,9 +80,9 @@ class RemoteDocPresence extends RemotePresence {
     this._doc.whenNothingPending(function() {
       presence._pendingSetPending = false;
       if (!presence._pending) return;
-      if (presence._pending.pv < presence.presenceVersion) return presence._pending = null;
+      if (presence._pending.pv < presence.presenceVersion!) return presence._pending = null;
 
-      if (presence._pending.v > presence._doc.version) {
+      if (presence._pending.v > presence._doc.version!) {
         return presence._doc.fetch();
       }
 
@@ -82,7 +95,7 @@ class RemoteDocPresence extends RemotePresence {
     });
   }
 
-  _handleOp(op, source, connectionId) {
+  _handleOp(op: any, source: any, connectionId: string | undefined) {
     var isOwnOp = connectionId === this.src;
     this._transformAgainstOp(op, isOwnOp);
     this._cacheOp(op, isOwnOp);
@@ -101,19 +114,19 @@ class RemoteDocPresence extends RemotePresence {
     this.presence._updateRemotePresence(this);
   }
 
-  _transformAgainstOp(op, isOwnOp) {
+  _transformAgainstOp(op: any, isOwnOp: boolean) {
     if (!this.value) return;
 
     try {
-      this.value = this._doc.type.transformPresence(this.value, op, isOwnOp);
-    } catch (error) {
+      this.value = this._doc.type!.transformPresence!(this.value, op, isOwnOp);
+    } catch (error: any) {
       return this.presence.emit('error', error);
     }
     this.presence._updateRemotePresence(this);
   }
 
   _catchUpStalePresence() {
-    if (this._pending.v >= this._doc.version) return true;
+    if (this._pending!.v >= this._doc.version!) return true;
 
     if (!this._opCache) {
       this._startCachingOps();
@@ -122,18 +135,18 @@ class RemoteDocPresence extends RemotePresence {
       return false;
     }
 
-    while (this._opCache[this._pending.v]) {
-      var item = this._opCache[this._pending.v];
+    while (this._opCache[this._pending!.v]) {
+      var item = this._opCache[this._pending!.v];
       var op = item.op;
       var isOwnOp = item.isOwnOp;
       // We use a null op to signify a create or a delete operation. In both
       // cases we just want to reset the presence (which doesn't make sense
       // in a new document), so just set the presence to null.
       if (op === null) {
-        this._pending.p = null;
-        this._pending.v++;
+        this._pending!.p = null;
+        this._pending!.v++;
       } else {
-        var error = ot.transformPresence(this._pending, op, isOwnOp);
+        var error = ot.transformPresence(this._pending!, op, isOwnOp);
         if (error) {
           this._pending = null;
           this._stopCachingOps();
@@ -143,7 +156,7 @@ class RemoteDocPresence extends RemotePresence {
       }
     }
 
-    var hasCaughtUp = this._pending.v >= this._doc.version;
+    var hasCaughtUp = this._pending!.v >= this._doc.version!;
     if (hasCaughtUp) {
       this._stopCachingOps();
     }
@@ -159,12 +172,12 @@ class RemoteDocPresence extends RemotePresence {
     this._opCache = null;
   }
 
-  _cacheOp(op, isOwnOp?) {
+  _cacheOp(op: any, isOwnOp?: boolean) {
     if (this._opCache) {
       op = op ? {op: op} : null;
       // Subtract 1 from the current doc version, because an op with v3
       // should be read as the op that takes a doc from v3 -> v4
-      this._opCache[this._doc.version - 1] = {op: op, isOwnOp: isOwnOp};
+      this._opCache[this._doc.version! - 1] = {op: op, isOwnOp: isOwnOp};
     }
   }
 }
