@@ -3,21 +3,21 @@ import logger = require('./logger');
 import util = require('./util');
 
 class StreamSocket {
-  readyState;
-  stream;
+  readyState: number;
+  stream: ServerStream;
 
   constructor() {
     this.readyState = 0;
-    this.stream = new ServerStream(this);
+    this.stream = new (ServerStream as unknown as new (socket: StreamSocket) => ServerStream)(this);
   }
 
-  _open() {
+  _open(): void {
     if (this.readyState !== 0) return;
     this.readyState = 1;
     this.onopen();
   }
 
-  close(reason) {
+  close(reason?: string): void {
     if (this.readyState === 3) return;
     this.readyState = 3;
     // Signal data writing is complete. Emits the 'end' event
@@ -25,15 +25,15 @@ class StreamSocket {
     this.onclose(reason || 'closed');
   }
 
-  send(data) {
+  send(data: string): void {
     // Data is an object
     this.stream.push(JSON.parse(data));
   }
 
-  declare onmessage;
-  declare onclose;
-  declare onerror;
-  declare onopen;
+  declare onmessage: (event: {data: string}) => void;
+  declare onclose: (reason: string) => void;
+  declare onerror: (error: Error) => void;
+  declare onopen: () => void;
 
   static {
     StreamSocket.prototype.onmessage = util.doNothing;
@@ -54,7 +54,7 @@ class StreamSocket {
 
 export = StreamSocket;
 
-function ServerStream(this: ServerStream, socket) {
+function ServerStream(this: ServerStream, socket: StreamSocket) {
   Duplex.call(this, {objectMode: true});
 
   this.socket = socket;
@@ -80,7 +80,12 @@ ServerStream.prototype.isServer = true;
 
 ServerStream.prototype._read = util.doNothing;
 
-ServerStream.prototype._write = function(chunk, encoding, callback) {
+ServerStream.prototype._write = function(
+  this: ServerStream,
+  chunk: unknown,
+  encoding: BufferEncoding,
+  callback: (error?: Error | null) => void
+) {
   var socket = this.socket;
   util.nextTick(function() {
     if (socket.readyState !== 1) return;

@@ -1,15 +1,21 @@
 import nextTickImpl = require('./next-tick');
-export let nextTick: any;
-export let inherits: any;
+import type {Rejection, Snapshot, Type} from './sharedb';
+
+export type RejectionCallback = (err?: Rejection | null) => void;
+export type ResultCallback<R> = (err?: Rejection | null, result?: R) => void;
+export type SnapshotMap = {[id: string]: (Snapshot & {error?: undefined}) | {error: string | Error}};
+
+export let nextTick: <A extends unknown[]>(callback: (...args: A) => void, ...args: A) => void;
+export let inherits: (constructor: Function, superConstructor: Function) => void;
 export {doNothing};
 function doNothing() {}
 
-export function hasKeys(object) {
+export function hasKeys(object: object): boolean {
   for (var key in object) return true;
   return false;
 }
 
-export const hasOwn = (Object as any).hasOwn || function(obj, prop) {
+export const hasOwn: (obj: object, prop: PropertyKey) => boolean = (Object as any).hasOwn || function(obj, prop) {
   return Object.prototype.hasOwnProperty.call(obj, prop);
 };
 
@@ -20,12 +26,12 @@ export const isInteger = Number.isInteger || function(value) {
     Math.floor(value) === value;
 };
 
-export function isValidVersion(version) {
+export function isValidVersion(version: number | null): boolean {
   if (version === null) return true;
   return exports.isInteger(version) && version >= 0;
 }
 
-export function isValidTimestamp(timestamp) {
+export function isValidTimestamp(timestamp: number | null): boolean {
   return exports.isValidVersion(timestamp);
 }
 
@@ -72,27 +78,39 @@ export function digAndRemove() {
   }
 }
 
-export function supportsPresence(type) {
+export function supportsPresence(type: Type | null | undefined): type is PresenceType;
+export function supportsPresence(type: Type | null | undefined) {
   return type && typeof type.transformPresence === 'function';
 }
 
-export function callEach(callbacks, error?) {
+export interface PresenceType extends Type {
+  transformPresence(presence: any, op: any, isOwnOp: boolean): any;
+}
+
+export function callEach<E>(
+  callbacks: Array<((error: E, ...results: never[]) => void) | null | undefined>,
+  error?: E
+): boolean {
   var called = false;
   callbacks.forEach(function(callback) {
     if (callback) {
-      callback(error);
+      callback(error as E);
       called = true;
     }
   });
   return called;
 }
 
-export function callbackOrEmit(emitter, error, callback?) {
+export function callbackOrEmit<E>(
+  emitter: {emit(event: 'error', error: E): unknown},
+  error: E,
+  callback?: (error: E) => void
+): void {
   if (callback) return callback(error);
   if (error) emitter.emit('error', error);
 }
 
-export function truthy(arg) {
+export function truthy(arg: unknown): boolean {
   return !!arg;
 }
 
@@ -104,11 +122,12 @@ if (typeof process !== 'undefined' && typeof process.nextTick === 'function') {
   nextTick = nextTickImpl.setTimeout;
 }
 
-export function clone(obj) {
+export function clone<T>(obj: T): T;
+export function clone(obj: unknown) {
   return (obj === undefined) ? undefined : JSON.parse(JSON.stringify(obj));
 }
 
-export function shallowCopy(object) {
+export function shallowCopy<T extends object>(object: T): T {
   var out: any = {};
   for (var key in object) {
     if (exports.hasOwn(object, key)) {
@@ -124,7 +143,7 @@ Object.getOwnPropertyNames(Object.prototype).forEach(function(prop) {
   objectProtoPropNames[prop] = true;
 });
 
-export function isDangerousProperty(propName) {
+export function isDangerousProperty(propName: string): boolean {
   return objectProtoPropNames[propName] === true;
 }
 

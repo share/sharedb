@@ -1,6 +1,8 @@
 import DB = require('./index');
 import Snapshot = require('../snapshot');
 import util = require('../util');
+import type {CommittedOp} from '../ot';
+import type {BasicCallback, DBQueryCallback, ProjectionFields} from '../sharedb';
 var clone = util.clone;
 
 /**
@@ -15,18 +17,18 @@ var clone = util.clone;
  */
 class MemoryDB extends DB {
   /** Map from collection name -> doc id -> doc snapshot ({v:, type:, data:}) */
-  docs;
+  docs!: {[collection: string]: {[id: string]: Snapshot}};
 
   /**
    * Map from collection name -> doc id -> list of operations. Operations
    * don't store their version - instead their version is simply the index in
    * the list.
    */
-  ops;
+  ops!: {[collection: string]: {[id: string]: Array<CommittedOp | null>}};
 
-  closed;
+  closed!: boolean;
 
-  constructor(options?) {
+  constructor(options?: ConstructorParameters<typeof DB>[0]) {
     // @ts-expect-error TS17009 doesn't apply to our ES5 output
     if (!(this instanceof MemoryDB)) return new MemoryDB(options);
     super(options);
@@ -38,7 +40,7 @@ class MemoryDB extends DB {
     this.closed = false;
   }
 
-  close(callback?) {
+  close(callback?: BasicCallback) {
     this.closed = true;
     if (callback) callback();
   }
@@ -47,7 +49,14 @@ class MemoryDB extends DB {
    * Persists an op and snapshot if it is for the next version. Calls back with
    * callback(err, succeeded)
    */
-  commit(collection, id, op, snapshot, options, callback) {
+  commit(
+    collection: string,
+    id: string,
+    op: any,
+    snapshot: any,
+    options: any,
+    callback: (...args: any[]) => any
+  ) {
     var db = this;
     if (typeof callback !== 'function') throw new Error('Callback required');
     util.nextTick(function() {
@@ -71,7 +80,7 @@ class MemoryDB extends DB {
    * snapshot). A snapshot with a version of zero is returned if the docuemnt
    * has never been created in the database.
    */
-  getSnapshot(collection, id, fields, options, callback) {
+  getSnapshot(collection: string, id: string, fields: any, options: any, callback: (...args: any[]) => any) {
     var includeMetadata = (fields && fields.$submit) || (options && options.metadata);
     var db = this;
     if (typeof callback !== 'function') throw new Error('Callback required');
@@ -92,7 +101,14 @@ class MemoryDB extends DB {
    *
    * Callback should be called as callback(error, [list of ops]);
    */
-  getOps(collection, id, from, to, options, callback) {
+  getOps(
+    collection: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    options: any,
+    callback: (...args: any[]) => any
+  ) {
     var includeMetadata = options && options.metadata;
     var db = this;
     if (typeof callback !== 'function') throw new Error('Callback required');
@@ -100,7 +116,7 @@ class MemoryDB extends DB {
       var opLog = db._getOpLogSync(collection, id);
       if (!from) from = 0;
       if (to == null) to = opLog.length;
-      var ops = clone(opLog.slice(from, to).filter(Boolean));
+      var ops = clone(opLog.slice(from, to).filter(Boolean) as CommittedOp[]);
       if (ops.length < to - from) {
         return callback(new Error('Missing ops'));
       }
@@ -113,7 +129,14 @@ class MemoryDB extends DB {
     });
   }
 
-  deleteOps(collection, id, from, to, options, callback) {
+  deleteOps(
+    collection: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    options: any,
+    callback: BasicCallback
+  ) {
     if (typeof callback !== 'function') throw new Error('Callback required');
     var db = this;
     util.nextTick(function() {
@@ -129,13 +152,26 @@ class MemoryDB extends DB {
    * The memory database query function returns all documents in a collection
    * regardless of query by default
    */
-  query(collection, query, fields, options, callback) {
+  query(
+    collection: string,
+    query: any,
+    fields: Readonly<ProjectionFields> | undefined,
+    options: any,
+    callback: DBQueryCallback
+  ): void;
+  query(
+    collection: string,
+    query: any,
+    fields: Readonly<ProjectionFields> | undefined,
+    options: any,
+    callback: (err: Error | null, ...results: any[]) => void
+  ) {
     var includeMetadata = options && options.metadata;
     var db = this;
     if (typeof callback !== 'function') throw new Error('Callback required');
     util.nextTick(function() {
       var collectionDocs = db.docs[collection];
-      var snapshots: any[] = [];
+      var snapshots: Snapshot[] = [];
       for (var id in collectionDocs || {}) {
         var snapshot = db._getSnapshotSync(collection, id, includeMetadata);
         snapshots.push(snapshot);
@@ -144,7 +180,7 @@ class MemoryDB extends DB {
         var result = db._querySync(snapshots, query, options);
         callback(null, result.snapshots, result.extra);
       } catch (err) {
-        callback(err);
+        callback(err as Error);
       }
     });
   }
@@ -156,12 +192,12 @@ class MemoryDB extends DB {
    * - snapshots: array of query result snapshots
    * - extra: (optional) other types of results, such as counts
    */
-  _querySync(snapshots, query?, options?): any;
-  _querySync(snapshots) {
+  _querySync(snapshots: Snapshot[], query?: any, options?: any): {snapshots: Snapshot[]; extra?: any};
+  _querySync(snapshots: Snapshot[]) {
     return {snapshots: snapshots};
   }
 
-  _writeOpSync(collection, id, op): any {
+  _writeOpSync(collection: string, id: string, op: CommittedOp): any {
     var opLog = this._getOpLogSync(collection, id);
     // This will write an op in the log at its version, which should always be
     // the next item in the array under normal operation
@@ -173,7 +209,7 @@ class MemoryDB extends DB {
    * object will be passed in with a type property. If there is no type property,
    * it should be considered a delete
    */
-  _writeSnapshotSync(collection, id, snapshot): any {
+  _writeSnapshotSync(collection: string, id: string, snapshot: Snapshot): any {
     var collectionDocs = this.docs[collection] || (this.docs[collection] = Object.create(null));
     if (!snapshot.type) {
       delete collectionDocs[id];
@@ -182,7 +218,7 @@ class MemoryDB extends DB {
     }
   }
 
-  _getSnapshotSync(collection, id, includeMetadata?) {
+  _getSnapshotSync(collection: string, id: string, includeMetadata?: boolean) {
     var collectionDocs = this.docs[collection];
     // We need to clone the snapshot, because ShareDB assumes each call to
     // getSnapshot returns a new object
@@ -199,12 +235,12 @@ class MemoryDB extends DB {
     return snapshot;
   }
 
-  _getOpLogSync(collection, id) {
+  _getOpLogSync(collection: string, id: string) {
     var collectionOps = this.ops[collection] || (this.ops[collection] = Object.create(null));
     return collectionOps[id] || (collectionOps[id] = []);
   }
 
-  _getVersionSync(collection, id) {
+  _getVersionSync(collection: string, id: string) {
     var collectionOps = this.ops[collection];
     return (collectionOps && collectionOps[id] && collectionOps[id].length) || 0;
   }

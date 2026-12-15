@@ -8,6 +8,8 @@ var clone = util.clone;
 import deepEqual = require('fast-deep-equal');
 import {ACTIONS} from '../message-actions';
 import type Connection = require('./connection');
+import type {AnyOp} from '../ot';
+import type {OpMessage, SnapshotData} from '../message-actions';
 import type {
   Callback,
   DocEventMap,
@@ -75,12 +77,12 @@ class Doc<T = any> {
   data: T;
 
   /** Array of callbacks or nulls as placeholders */
-  inflightFetch;
+  inflightFetch: Array<Callback | undefined>;
 
-  inflightSubscribe;
-  pendingFetch;
-  pendingSubscribe;
-  _isInHardRollback;
+  inflightSubscribe: SubscribeRequest | null;
+  pendingFetch: Array<Callback | undefined>;
+  pendingSubscribe: SubscribeRequest[];
+  _isInHardRollback: boolean;
 
   /**
    * Whether we think we are subscribed on the server. Synchronously set to
@@ -90,9 +92,9 @@ class Doc<T = any> {
   subscribed: boolean;
 
   /** Whether to re-establish the subscription on reconnect */
-  wantSubscribe;
+  wantSubscribe: boolean;
 
-  _wantsDestroy;
+  _wantsDestroy: boolean;
 
   /**
    * The op that is currently roundtripping to the server, or null.
@@ -101,7 +103,7 @@ class Doc<T = any> {
    *
    * This has the same format as an entry in pendingOps
    */
-  inflightOp;
+  inflightOp: Doc.PendingOp | null | undefined;
 
   /**
    * All ops that are waiting for the server to acknowledge this.inflightOp
@@ -110,7 +112,7 @@ class Doc<T = any> {
    *
    * This is a list of {[create:{...}], [del:true], [op:...], callbacks:[...]}
    */
-  pendingOps;
+  pendingOps: Doc.PendingOp[];
 
   /**
    * The applyStack enables us to track any ops submitted while we are
@@ -119,7 +121,7 @@ class Doc<T = any> {
    * all submitted ops should be pushed onto it. The `_otApply` method will
    * reset it back to null when all incremental apply loops are complete.
    */
-  applyStack;
+  applyStack: Doc.PendingOp[] | null;
 
   /**
    * Disable the default behavior of composing submitted ops. This is read at
@@ -146,7 +148,7 @@ class Doc<T = any> {
    * Internal counter that gets incremented every time doc.data is updated.
    * Used as a cheap way to check if doc.data has changed.
    */
-  _dataStateVersion;
+  _dataStateVersion: number;
 
   constructor(connection: Connection, collection: string, id: string) {
     emitter.EventEmitter.call(this);
@@ -212,7 +214,7 @@ class Doc<T = any> {
    *
    * @param newType OT type provided by the ottypes library or its name or uri
    */
-  _setType(newType) {
+  _setType(newType: Type | string | null | undefined) {
     if (typeof newType === 'string') {
       newType = types.map[newType];
     }
@@ -229,8 +231,8 @@ class Doc<T = any> {
     }
   }
 
-  _setData(data) {
-    this.data = data;
+  _setData(data: T | undefined) {
+    this.data = data as T;
     this._dataStateVersion++;
   }
 
@@ -333,7 +335,7 @@ class Doc<T = any> {
   }
 
   /** **** Helpers for network messages */
-  _emitResponseError(err, callback) {
+  _emitResponseError(err: ShareDBError, callback: Callback | undefined) {
     if (err && err.code === ERROR_CODE.ERR_SNAPSHOT_READ_SILENT_REJECTION) {
       this.wantSubscribe = false;
       if (callback) {
@@ -351,44 +353,44 @@ class Doc<T = any> {
     this.emit('error', err);
   }
 
-  _handleFetch(error, snapshot) {
+  _handleFetch(error: ShareDBError | null, snapshot?: SnapshotData) {
     var callbacks = this.pendingFetch;
     this.pendingFetch = [];
     var callback = this.inflightFetch.shift();
     if (callback) callbacks.unshift(callback);
     if (callbacks.length) {
-      callback = function(error) {
+      callback = function(error?: ShareDBError | null) {
         util.callEach(callbacks, error);
       };
     }
     if (error) return this._emitResponseError(error, callback);
-    this.ingestSnapshot(snapshot, callback);
+    this.ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
     this._emitNothingPending();
   }
 
-  _handleSubscribe(error?, snapshot?) {
-    var request = this.inflightSubscribe;
+  _handleSubscribe(error?: ShareDBError | null, snapshot?: SnapshotData) {
+    var request = this.inflightSubscribe!;
     this.inflightSubscribe = null;
     var callbacks = this.pendingFetch;
     this.pendingFetch = [];
     if (request.callback) callbacks.push(request.callback);
-    var callback;
+    var callback: Callback | undefined;
     if (callbacks.length) {
-      callback = function(error) {
+      callback = function(error?: ShareDBError | null) {
         util.callEach(callbacks, error);
       };
     }
     if (error) return this._emitResponseError(error, callback);
     this.subscribed = request.wantSubscribe;
-    if (this.subscribed) this.ingestSnapshot(snapshot, callback);
+    if (this.subscribed) this.ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
     else if (callback) callback();
     this._emitNothingPending();
     this._flushSubscribe();
   }
 
-  _handleOp(err, message) {
+  _handleOp(err: ShareDBError | null, message: OpMessage) {
     if (err) {
-      if (err.code === ERROR_CODE.ERR_NO_OP && message.seq === this.inflightOp.seq) {
+      if (err.code === ERROR_CODE.ERR_NO_OP && message.seq === this.inflightOp!.seq) {
         // Our op was a no-op, either because we submitted a no-op, or - more
         // likely - because our op was transformed into a no-op by the server
         // because of a similar remote op. In this case, the server has avoided
@@ -445,7 +447,7 @@ class Doc<T = any> {
     this.version++;
     try {
       this._otApply(message, false);
-    } catch (error) {
+    } catch (error: any) {
       return this._hardRollback(error);
     }
   }
@@ -495,7 +497,7 @@ class Doc<T = any> {
     this._fetch({}, callback);
   }
 
-  _fetch(options, callback) {
+  _fetch(options: {force?: boolean}, callback: Callback | undefined) {
     this.pendingFetch.push(callback);
     var shouldSend = this.connection.canSend && (
       options.force || !this.inflightFetch.length
@@ -520,11 +522,11 @@ class Doc<T = any> {
     this._queueSubscribe(wantSubscribe, callback);
   }
 
-  _queueSubscribe(wantSubscribe, callback) {
+  _queueSubscribe(wantSubscribe: boolean, callback: Callback | undefined) {
     var lastRequest = this.pendingSubscribe[this.pendingSubscribe.length - 1] || this.inflightSubscribe;
     var isDuplicateRequest = lastRequest && lastRequest.wantSubscribe === wantSubscribe;
     if (isDuplicateRequest) {
-      lastRequest.callback = combineCallbacks([lastRequest.callback, callback]);
+      lastRequest!.callback = combineCallbacks([lastRequest!.callback, callback]);
       return;
     }
     this.pendingSubscribe.push({
@@ -538,7 +540,7 @@ class Doc<T = any> {
     if (this.inflightSubscribe || !this.pendingSubscribe.length) return;
 
     if (this.connection.canSend) {
-      this.inflightSubscribe = this.pendingSubscribe.shift();
+      this.inflightSubscribe = this.pendingSubscribe.shift()!;
       this.wantSubscribe = this.inflightSubscribe.wantSubscribe;
       if (this.wantSubscribe) {
         this.connection.sendSubscribe(this);
@@ -556,7 +558,7 @@ class Doc<T = any> {
     // If we're offline, then we're already unsubscribed. Therefore, call back
     // the next request immediately if it's an unsubscribe request.
     if (!this.pendingSubscribe[0].wantSubscribe) {
-      this.inflightSubscribe = this.pendingSubscribe.shift();
+      this.inflightSubscribe = this.pendingSubscribe.shift()!;
       var doc = this;
       util.nextTick(function() {
         doc._handleSubscribe();
@@ -593,7 +595,7 @@ class Doc<T = any> {
    *
    * @private
    */
-  _otApply(op, source) {
+  _otApply(op: AnyOp, source: any) {
     if ('op' in op) {
       if (!this.type) {
         // Throw here, because all usage of _otApply should be wrapped with a try/catch
@@ -693,7 +695,7 @@ class Doc<T = any> {
    */
   _sendOp() {
     if (!this.connection.canSend) return;
-    var src = this.connection.id;
+    var src = this.connection.id!;
 
     // When there is no inflightOp, send the first item in pendingOps. If
     // there is inflightOp, try sending it again
@@ -749,7 +751,7 @@ class Doc<T = any> {
    * @param [op.create]
    * @param [callback] called when operation is submitted
    */
-  _submit(op, source, callback) {
+  _submit(op: AnyOp, source: any, callback: Callback | undefined) {
     // Locally submitted ops must always have a truthy source
     if (!source) source = true;
 
@@ -793,9 +795,9 @@ class Doc<T = any> {
     }
 
     try {
-      this._pushOp(op, source, callback);
+      this._pushOp(op as Doc.PendingOp, source, callback);
       this._otApply(op, source);
-    } catch (error) {
+    } catch (error: any) {
       return this._hardRollback(error);
     }
 
@@ -807,7 +809,7 @@ class Doc<T = any> {
     });
   }
 
-  _pushOp(op, source, callback) {
+  _pushOp(op: Doc.PendingOp, source: any, callback: Callback | undefined) {
     op.source = source;
     if (this.applyStack) {
       // If we are in the process of incrementally applying an operation, don't
@@ -829,14 +831,14 @@ class Doc<T = any> {
     this.pendingOps.push(op);
   }
 
-  _popApplyStack(to) {
+  _popApplyStack(to: number) {
     if (to > 0) {
-      this.applyStack.length = to;
+      this.applyStack!.length = to;
       return;
     }
     // Once we have completed the outermost apply loop, reset to null and no
     // longer add ops to the applyStack as they are submitted
-    var op = this.applyStack[0];
+    var op = this.applyStack![0];
     this.applyStack = null;
     if (!op) return;
     // Compose the ops added since the beginning of the apply stack, since we
@@ -859,7 +861,7 @@ class Doc<T = any> {
    * Try to compose a submitted op into the last pending op. Returns the
    * composed op if it succeeds, undefined otherwise
    */
-  _tryCompose(op) {
+  _tryCompose(op: Doc.PendingOp) {
     if (this.preventCompose) return;
 
     // We can only compose into the last pending op. Inflight ops have already
@@ -898,7 +900,7 @@ class Doc<T = any> {
    */
   submitOp(component: any, callback?: Callback): void;
   submitOp(component: any, options?: ShareDBSourceOptions | null, callback?: Callback): void;
-  submitOp(component, options?, callback?) {
+  submitOp(component: any, options?: ShareDBSourceOptions | null | Callback, callback?: Callback) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -923,7 +925,12 @@ class Doc<T = any> {
   create(data: T, callback?: Callback): void;
   create(data: T, type?: string | null, callback?: Callback): void;
   create(data: T, type?: string | null, options?: ShareDBSourceOptions | null, callback?: Callback): void;
-  create(data?, type?, options?, callback?) {
+  create(
+    data?: T,
+    type?: string | null | Callback,
+    options?: ShareDBSourceOptions | null | Callback,
+    callback?: Callback
+  ) {
     if (typeof type === 'function') {
       callback = type;
       options = null;
@@ -955,7 +962,7 @@ class Doc<T = any> {
    */
   del(callback?: Callback): void;
   del(options?: ShareDBSourceOptions | null, callback?: Callback): void;
-  del(options?, callback?) {
+  del(options?: ShareDBSourceOptions | null | Callback, callback?: Callback) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
@@ -993,8 +1000,8 @@ class Doc<T = any> {
    * *** Receiving operations
    * This is called when the server acknowledges an operation from the client.
    */
-  _opAcknowledged(message) {
-    if (this.inflightOp.create) {
+  _opAcknowledged(message: OpMessage) {
+    if (this.inflightOp!.create) {
       this.version = message.v;
     } else if (message.v !== this.version) {
       // We should already be at the same version, because the server should
@@ -1006,8 +1013,8 @@ class Doc<T = any> {
     }
 
     if (message[ACTIONS.fixup]) {
-      for (var fixupIndex = 0; fixupIndex < message[ACTIONS.fixup].length; fixupIndex++) {
-        var fixupOp = message[ACTIONS.fixup][fixupIndex];
+      for (var fixupIndex = 0; fixupIndex < message[ACTIONS.fixup]!.length; fixupIndex++) {
+        var fixupOp = message[ACTIONS.fixup]![fixupIndex];
 
         for (var pendingIndex = 0; pendingIndex < this.pendingOps.length; pendingIndex++) {
           var transformErr = transformX(this.pendingOps[pendingIndex], fixupOp);
@@ -1016,7 +1023,7 @@ class Doc<T = any> {
 
         try {
           this._otApply(fixupOp, false);
-        } catch (error) {
+        } catch (error: any) {
           return this._hardRollback(error);
         }
       }
@@ -1028,19 +1035,19 @@ class Doc<T = any> {
     this._clearInflightOp();
   }
 
-  _rollback(err) {
+  _rollback(err: ShareDBError) {
     // The server has rejected submission of the current operation. Invert by
     // just the inflight op if possible. If not possible to invert, cancel all
     // pending ops and fetch the latest from the server to get us back into a
     // working state, then call back
-    var op = this.inflightOp;
+    var op = this.inflightOp!;
 
-    if (!('op' in op && op.type.invert)) {
+    if (!('op' in op && op.type!.invert)) {
       return this._hardRollback(err);
     }
 
     try {
-      op.op = op.type.invert(op.op);
+      op.op = op.type!.invert(op.op);
     } catch (error) {
       // If the op doesn't support `.invert()`, we just reload the doc
       // instead of trying to locally revert it.
@@ -1061,7 +1068,7 @@ class Doc<T = any> {
     // by the server, the editor window should update to reflect the undo.
     try {
       this._otApply(op, false);
-    } catch (error) {
+    } catch (error: any) {
       return this._hardRollback(error);
     }
 
@@ -1075,7 +1082,7 @@ class Doc<T = any> {
     this._clearInflightOp(err);
   }
 
-  _hardRollback(err) {
+  _hardRollback(err: ShareDBError) {
     this._isInHardRollback = true;
     // Store pending ops so that we can notify their callbacks of the error.
     // We combine the inflight op and the pending ops, because it's possible
@@ -1093,7 +1100,7 @@ class Doc<T = any> {
 
     // Fetch the latest version from the server to get us back into a working state
     var doc = this;
-    this._fetch({force: true}, function(fetchError) {
+    this._fetch({force: true}, function(fetchError?: ShareDBError | null) {
       doc._isInHardRollback = false;
 
       // We want to check that no errors are swallowed, so we check that:
@@ -1142,12 +1149,12 @@ class Doc<T = any> {
     });
   }
 
-  _clearInflightOp(err?) {
+  _clearInflightOp(err?: ShareDBError | null) {
     var inflightOp = this.inflightOp;
 
     this.inflightOp = null;
 
-    var called = util.callEach(inflightOp.callbacks, err);
+    var called = util.callEach(inflightOp!.callbacks, err);
 
     this.flush();
     this._emitNothingPending();
@@ -1158,26 +1165,42 @@ class Doc<T = any> {
 
 interface Doc<T = any> extends TypedEmitter<DocEventMap<T>> {}
 
+namespace Doc {
+  export interface PendingOp extends AnyOp {
+    create?: {type: string; data?: any};
+    source: any;
+    type: Type | null;
+    callbacks: Array<Callback | undefined>;
+    sentAt?: number;
+    retries?: number;
+  }
+}
+
+interface SubscribeRequest {
+  wantSubscribe: boolean;
+  callback: Callback | null | undefined;
+}
+
 emitter.mixin(Doc);
 
-function combineCallbacks(callbacks) {
+function combineCallbacks(callbacks: Array<Callback | null | undefined>) {
   callbacks = callbacks.filter(util.truthy);
   if (!callbacks.length) return null;
-  return function(error) {
+  return function(error?: ShareDBError | null) {
     util.callEach(callbacks, error);
   };
 }
 
 
 // Helper function to set op to contain a no-op.
-function setNoOp(op) {
+function setNoOp(op: AnyOp) {
   delete op.op;
   delete op.create;
   delete op.del;
 }
 
 // Transform server op data by a client op, and vice versa. Ops are edited in place.
-function transformX(client, server) {
+function transformX(client: Doc.PendingOp, server: AnyOp) {
   // Order of statements in this function matters. Be especially careful if
   // refactoring this function
 
@@ -1209,13 +1232,13 @@ function transformX(client, server) {
   // The reason is, if we get ops at an old version of the document, this.type
   // might be undefined or a totally different type. By pinning the type to the
   // op data, we make sure the right type has its transform function called.
-  if (client.type.transformX) {
-    var result = client.type.transformX(client.op, server.op);
+  if (client.type!.transformX) {
+    var result = client.type!.transformX(client.op, server.op);
     client.op = result[0];
     server.op = result[1];
   } else {
-    var clientOp = client.type.transform(client.op, server.op, 'left');
-    var serverOp = client.type.transform(server.op, client.op, 'right');
+    var clientOp = client.type!.transform(client.op, server.op, 'left');
+    var serverOp = client.type!.transform(server.op, client.op, 'right');
     client.op = clientOp;
     server.op = serverOp;
   }

@@ -76,15 +76,17 @@ describe('Backend', function() {
       backend = new Backend();
     });
 
-    it('rejects an unknown create type', function(done) {
-      var agent = backend.connect().agent;
-      var op = {create: {type: 'no-such-type', data: {}}};
-      backend.submit(agent, 'books', 'new', op, null, function(error) {
-        expect(error).to.include({
-          code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
-          message: 'Unknown type'
+    ['no-such-type', 'constructor', '__proto__'].forEach(function(type) {
+      it('rejects an unknown create type ' + JSON.stringify(type), function(done) {
+        var agent = backend.connect().agent;
+        var op = {create: {type: type, data: {}}};
+        backend.submit(agent, 'books', 'new', op, null, function(error) {
+          expect(error).to.include({
+            code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
+            message: 'Unknown type'
+          });
+          done();
         });
-        done();
       });
     });
 

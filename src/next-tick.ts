@@ -14,7 +14,7 @@ function nextTickWithSetTimeout() {
   setTimeout(triggerCallback);
 }
 
-function createNextTickTrigger(args) {
+function createNextTickTrigger(args: IArguments) {
   var callback = args[0];
   var _args: any[] = [];
   for (var i = 1; i < args.length; i++) {
