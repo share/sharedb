@@ -923,6 +923,30 @@ describe('middleware', function() {
       });
     });
 
+    it('throws a ShareDBError if trying to fixup an edit for a doc with an unregistered type', function(done) {
+      var fixupError;
+      backend.use('apply', function(request, next) {
+        try {
+          request.$fixup([{p: ['tricks', 0], oi: ['stay']}]);
+        } catch (error) {
+          fixupError = error;
+        }
+        next(fixupError);
+      });
+
+      var snapshot = {v: 1, type: 'unregistered-type', data: {tricks: []}};
+      backend.db.commit('dogs', 'rover', {v: 0, create: {}}, snapshot, null, function(error) {
+        if (error) return done(error);
+
+        var op = {v: 1, op: [{p: ['tricks'], oi: ['fetch']}]};
+        backend.submit(connection.agent, 'dogs', 'rover', op, null, function() {
+          expect(fixupError).to.be.instanceOf(ShareDBError);
+          expect(fixupError.code).to.equal(ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED);
+          done();
+        });
+      });
+    });
+
     it('throws an error if trying to fixup in commit middleware', function(done) {
       backend.use('commit', function(request, next) {
         var error;
