@@ -271,38 +271,48 @@ describe('Backend', function() {
     });
 
     describe('querySubscribe', function() {
-      var finishSubscribe;
+      describe('when one subscribe fails', function() {
+        var finishSubscribe;
 
-      beforeEach(function() {
-        finishSubscribe = {};
-        backend.pubsub._subscribe = function(channel, callback) {
-          finishSubscribe[channel] = callback;
-        };
-        backend.use('query', function(request, next) {
-          request.channels = ['first', 'bad', 'last'];
-          next();
+        beforeEach(function() {
+          finishSubscribe = {};
+          backend.pubsub._subscribe = function(channel, callback) {
+            finishSubscribe[channel] = callback;
+          };
+          backend.use('query', function(request, next) {
+            request.channels = ['bad', 'other'];
+            next();
+          });
         });
-      });
 
-      it('destroys streams that subscribe before and after a channel failure', function() {
-        var callback = sinon.spy();
-        backend.querySubscribe(agent, 'books', {}, {}, callback);
-        finishSubscribe.first();
-        finishSubscribe.bad(new Error('subscribe failed'));
-        expect(callback).to.have.been.calledOnce;
-        expect(backend.pubsub.streamsCount).to.equal(0);
-        finishSubscribe.last();
-        expect(backend.pubsub.streamsCount).to.equal(0);
-      });
+        it('destroys streams that subscribed before the failure', function(done) {
+          backend.querySubscribe(agent, 'books', {}, {}, function(error) {
+            expect(error.message).to.equal('subscribe failed');
+            expect(backend.pubsub.streamsCount).to.equal(0);
+            done();
+          });
+          finishSubscribe.other();
+          finishSubscribe.bad(new Error('subscribe failed'));
+        });
 
-      it('reports only the first channel failure', function() {
-        var callback = sinon.spy();
-        var error = new Error('subscribe failed');
-        backend.querySubscribe(agent, 'books', {}, {}, callback);
-        finishSubscribe.first();
-        finishSubscribe.bad(error);
-        finishSubscribe.last(new Error('another failure'));
-        expect(callback).to.have.been.calledOnceWithExactly(error);
+        it('destroys streams that subscribe after the failure', function(done) {
+          backend.querySubscribe(agent, 'books', {}, {}, function(error) {
+            expect(error.message).to.equal('subscribe failed');
+            finishSubscribe.other();
+            expect(backend.pubsub.streamsCount).to.equal(0);
+            done();
+          });
+          finishSubscribe.bad(new Error('subscribe failed'));
+        });
+
+        it('reports only the first channel failure', function() {
+          var callback = sinon.spy();
+          var error = new Error('subscribe failed');
+          backend.querySubscribe(agent, 'books', {}, {}, callback);
+          finishSubscribe.bad(error);
+          finishSubscribe.other(new Error('another failure'));
+          expect(callback).to.have.been.calledOnceWithExactly(error);
+        });
       });
     });
 

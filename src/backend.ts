@@ -950,9 +950,7 @@ class Backend {
         // Issue query on db to get our initial results
         backend._query(agent, request!, function(err, snapshots, extra) {
           if (err) {
-            streams.forEach(function(stream) {
-              stream.destroy();
-            });
+            destroyStreams(streams);
             return callback(err);
           }
           var ids = pluckIds(snapshots!);
@@ -1435,7 +1433,6 @@ function subscribeChannels(
   async.eachOf(channels, function(channel, i, next) {
     pubsub.subscribe(channel, function(err, stream) {
       if (err) return next(err);
-      // Other subscriptions may still complete after the first error.
       if (failed) return stream.destroy();
       streams[i as number] = stream;
       next();
@@ -1443,18 +1440,16 @@ function subscribeChannels(
   }, function(err) {
     if (err) {
       failed = true;
-      streams.forEach(function(stream) {
-        stream.destroy();
-      });
+      destroyStreams(streams);
     }
     callback(err, streams);
   });
 }
 
-function destroyStreams(streams: {[id: string]: OpStream}) {
-  for (var id in streams) {
-    streams[id].destroy();
-  }
+function destroyStreams(streams: {[id: string]: OpStream} | OpStream[]) {
+  Object.values(streams).forEach(function(stream) {
+    stream.destroy();
+  });
 }
 function uniqueIds(ids: string[]) {
   var seen: {[id: string]: true} = Object.create(null);
