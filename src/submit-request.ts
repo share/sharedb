@@ -124,6 +124,13 @@ class SubmitRequest {
     }
 
     var type = types.map[typeId];
+    if (!type) {
+      throw new ShareDBError(
+        ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED,
+        'Unknown type'
+      );
+    }
+
     if (typeof type.compose !== 'function') {
       throw new ShareDBError(
         ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_COMPOSE,
