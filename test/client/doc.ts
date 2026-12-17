@@ -805,6 +805,45 @@ describe('Doc', function() {
       });
     });
 
+    it('Rejects a stale multi-component op with a dangerous path before transforming it', function(done) {
+      var connection = this.connection;
+      var collectionName = 'test-collection';
+      var docId = 'test-doc';
+      var doc = connection.get(collectionName, docId);
+      var multiComponentOp = [
+        {p: ['list', 0, '__proto__', 'polluted'], oi: 'oops'},
+        {p: ['other'], oi: true}
+      ];
+      doc.create({list: [{}]}, function(err) {
+        if (err) {
+          return done(err);
+        }
+        doc.submitOp([{p: ['list', 0], ld: {}}], function(err) {
+          if (err) {
+            return done(err);
+          }
+          var transform = sinon.spy(json0, 'transform');
+          expectReceiveError(connection, collectionName, docId, 'Invalid path segment', function(error) {
+            if (error) {
+              return done(error);
+            }
+            expect(transform.called).to.equal(false);
+            expect(({} as any).polluted).to.equal(undefined);
+            done();
+          });
+          connection.send({
+            a: 'op',
+            c: collectionName,
+            d: docId,
+            v: doc.version - 1,
+            seq: connection.seq++,
+            x: {},
+            op: multiComponentOp
+          });
+        });
+      });
+    });
+
     function expectInvalidPathSegment(error) {
       expect(error.code).to.equal(ShareDBError.CODES.ERR_OT_OP_NOT_APPLIED);
       expect(error.message).to.equal('Invalid path segment');
