@@ -53,7 +53,8 @@ class QueryEmitter {
     this.extra = extra;
 
     this.skipPoll = this.options.skipPoll || util.doNothing;
-    this.canPollDoc = this.db.canPollDoc(this.collection, this.query);
+    this.canPollDoc = util.hasMethods(this.db, ['queryPollDoc', 'getSnapshot']) &&
+      this.db.canPollDoc(this.collection, this.query);
     this.pollDebounce =
       (typeof this.options.pollDebounce === 'number') ? this.options.pollDebounce :
         (typeof this.db.pollDebounce === 'number') ? this.db.pollDebounce :

@@ -77,6 +77,31 @@ const options: ShareDB.ShareDBOptions = {
   }
 };
 
+const extraDb = new CustomExtraDb();
+new ShareDB({
+  extraDbs: {
+    fetchOnly: {
+      disableSubscribe: true,
+      query: extraDb.query,
+      close: extraDb.close
+    },
+    subscribable: {
+      query: extraDb.query,
+      close: extraDb.close,
+      canPollDoc: () => false,
+      skipPoll: () => false,
+      queryPoll: (collection, query, options, callback) => callback(null, []),
+      queryPollDoc: (collection, id, query, options, callback) => callback(null, true),
+      getSnapshot: (collection, id, fields, options, callback) => callback(null, null),
+      getSnapshotBulk: (collection, ids, fields, options, callback) => callback(null, {}),
+      pollDebounce: 100,
+      pollInterval: 1000,
+      projectsSnapshots: true
+    },
+    memory: new ShareDB.MemoryDB()
+  }
+});
+
 const backend = new ShareDB(options);
 console.log(backend.db);
 backend.on('error', (error) => console.error(error));

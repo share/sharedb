@@ -925,7 +925,7 @@ class Backend {
     var backend = this;
     backend._triggerQuery(agent, index, query, options, function(err, request) {
       if (err) return callback(err);
-      if (request!.db.disableSubscribe) {
+      if (!supportsSubscribe(request!.db)) {
         return callback(new ShareDBError(
           ERROR_CODE.ERR_DATABASE_DOES_NOT_SUPPORT_SUBSCRIBE,
           'DB does not support subscribe'
@@ -1343,7 +1343,11 @@ namespace Backend {
     presence?: boolean;
   }
 
-  export interface ExtraDB {
+  export interface ExtraDB extends Partial<Pick<
+    DB,
+    'disableSubscribe' | 'canPollDoc' | 'skipPoll' | 'queryPoll' | 'queryPollDoc' | 'getSnapshot' | 'getSnapshotBulk' |
+    'pollDebounce' | 'pollInterval' | 'projectsSnapshots'
+  >> {
     query: DBQueryMethod;
     close(callback?: ShareDB.BasicCallback): void;
   }
@@ -1469,6 +1473,10 @@ function uniqueIds(ids: string[]) {
 function getExtraDb(backend: Backend, name: unknown) {
   if (typeof name !== 'string' || !util.hasOwn(backend.extraDbs, name)) return null;
   return backend.extraDbs[name] as Backend.DB;
+}
+
+function supportsSubscribe(db: Backend.ExtraDB) {
+  return !db.disableSubscribe && util.hasMethods(db, ['canPollDoc', 'skipPoll', 'queryPoll', 'getSnapshotBulk']);
 }
 
 function pluckIds(snapshots: ShareDB.Snapshot[]) {
