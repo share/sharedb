@@ -19,6 +19,12 @@ export const hasOwn: (obj: object, prop: PropertyKey) => boolean = (Object as an
   return Object.prototype.hasOwnProperty.call(obj, prop);
 };
 
+export function hasMethods<T extends object>(object: T, names: Array<keyof T>): boolean {
+  return names.every(function(name) {
+    return typeof object[name] === 'function';
+  });
+}
+
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/isInteger#Polyfill
 export const isInteger = Number.isInteger || function(value) {
   return typeof value === 'number' &&
