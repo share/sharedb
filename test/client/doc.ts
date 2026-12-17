@@ -772,6 +772,11 @@ describe('Doc', function() {
         error: 'Invalid path segment'
       },
       {
+        name: 'ops that move a list item to a dangerous index',
+        op: [{p: ['list', 0], lm: '__proto__'}],
+        error: 'Invalid path segment'
+      },
+      {
         name: 'ops with a component that is not an object',
         op: [null],
         error: 'Missing path'
@@ -810,6 +815,40 @@ describe('Doc', function() {
       expect(error.message).to.equal('Invalid path segment');
       expect(({} as any).polluted).to.equal(undefined);
     }
+
+    it('Rejects a stale op that would be transformed past a dangerous op in history', function(done) {
+      var db = this.backend.db;
+      var connection = this.connection;
+      var collectionName = 'test-collection';
+      var docId = 'test-doc';
+      var opStoredByOlderServer = {v: 1, op: [{p: ['list', 0], lm: '__proto__'}, {p: ['list'], od: {}}]};
+      var snapshot = {v: 2, type: json0.uri, data: {}};
+
+      async.series([
+        function(next) {
+          connection.get(collectionName, docId).create({list: [{}]}, next);
+        },
+        function(next) {
+          db.commit(collectionName, docId, opStoredByOlderServer, snapshot, null, next);
+        },
+        function(next) {
+          expectReceiveError(connection, collectionName, docId, 'Invalid path segment', next);
+          connection.send({
+            a: 'op',
+            c: collectionName,
+            d: docId,
+            v: 1,
+            seq: connection.seq++,
+            x: {},
+            op: [{p: ['list', 0, 'polluted'], oi: 'oops'}]
+          });
+        },
+        function(next) {
+          expect(({} as any).polluted).to.equal(undefined);
+          next();
+        }
+      ], done);
+    });
 
     describe('ops from the server', function() {
       var multiComponentOp = [{p: ['baz'], oi: true}, {p: ['__proto__', 'polluted'], oi: 'oops'}];
@@ -885,6 +924,62 @@ describe('Doc', function() {
           ], done);
         });
         sendOp(multiComponentOp);
+      });
+
+      describe('transformed against a local op', function() {
+        var localOp = [{p: ['list', 0], ld: {}}];
+        var dangerousOp = [{p: ['list', 0, '__proto__', 'polluted'], oi: 'oops'}];
+
+        beforeEach(function(done) {
+          doc = connection.get('test-collection', 'list-doc');
+          doc.create({list: [{}]}, done);
+        });
+
+        function submitOpExpectingRollback(op, done) {
+          doc.submitOp(op, function(error) {
+            expectInvalidPathSegment(error);
+            done();
+          });
+        }
+
+        it('Rejects an op received while a local op is pending', function(done) {
+          submitOpExpectingRollback(localOp, done);
+          expect(doc.pendingOps).to.have.length(1);
+          sendOp(dangerousOp);
+          expect(({} as any).polluted).to.equal(undefined);
+        });
+
+        it('Rejects an op received while a local op is inflight', function(done) {
+          submitOpExpectingRollback(localOp, done);
+          doc.flush();
+          expect(doc.inflightOp.op).to.eql(localOp);
+          sendOp(dangerousOp);
+          expect(({} as any).polluted).to.equal(undefined);
+        });
+
+        it('Rejects a fixup received while a local op is pending', function(done) {
+          var acknowledgedOp = [{p: ['foo'], oi: 'bar'}];
+          doc.submitOp(acknowledgedOp, function() {});
+          doc.flush();
+          submitOpExpectingRollback(localOp, done);
+          expect(doc.pendingOps).to.have.length(1);
+          connection.handleMessage({
+            a: 'op',
+            c: doc.collection,
+            d: doc.id,
+            v: 1,
+            src: doc.inflightOp.src,
+            seq: doc.inflightOp.seq,
+            fixup: [{op: dangerousOp}]
+          });
+          expect(({} as any).polluted).to.equal(undefined);
+        });
+
+        it('Rejects a list move that would give the local op a dangerous path', function(done) {
+          submitOpExpectingRollback([{p: ['list', 0, 'polluted'], oi: 'oops'}], done);
+          sendOp([{p: ['list', 0], lm: '__proto__'}, {p: ['list'], od: {}}]);
+          expect(({} as any).polluted).to.equal(undefined);
+        });
       });
     });
 

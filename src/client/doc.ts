@@ -1225,6 +1225,11 @@ function transformX(client: Doc.PendingOp, server: AnyOp) {
     return new ShareDBError(ERROR_CODE.ERR_DOC_ALREADY_CREATED, 'Document already created');
   }
 
+  // ot-json0 follows the server op's paths while transforming, which is before
+  // _otApply() checks them. See GHSA-g342-5jf5-cmq8
+  var pathError = ot.checkOpPathsForType(client.type, server);
+  if (pathError) return pathError;
+
   // They both edited the document. This is the normal case for this function -
   // as in, most of the time we'll end up down here.
   //

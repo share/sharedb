@@ -150,13 +150,17 @@ function checkJson0OpPaths(op: any) {
   try {
     for (var i = 0; i < op.length; i++) {
       var component = op[i];
-      // ot-json0's checkValidOp() rejects the whole op before applying any of it,
-      // so there is nothing beyond this component left to check
-      if (!isJson0OpComponent(component)) return;
+      if (!isJson0OpComponent(component)) {
+        return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_APPLIED, 'Missing path');
+      }
       for (var j = 0; j < component.p.length; j++) {
         if (util.isDangerousProperty(component.p[j])) {
           return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_APPLIED, 'Invalid path segment');
         }
+      }
+      // Transforming against an lm copies it into the other op's path
+      if (util.isDangerousProperty(component.lm)) {
+        return new ShareDBError(ERROR_CODE.ERR_OT_OP_NOT_APPLIED, 'Invalid path segment');
       }
     }
   } catch (error: any) {
@@ -226,6 +230,11 @@ export function transform(type: TypeOrName, op: AnyOp, appliedOp: AnyOp) {
       type = types.map[type];
       if (!type) return new ShareDBError(ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED, 'Unknown type');
     }
+
+    // ot-json0 follows appliedOp's paths while transforming, and older servers
+    // committed ops without this check. See GHSA-g342-5jf5-cmq8
+    var pathError = checkOpPathsForType(type, appliedOp);
+    if (pathError) return pathError;
 
     try {
       op.op = type.transform(op.op, appliedOp.op, 'left');
