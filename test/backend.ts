@@ -363,6 +363,52 @@ describe('Backend', function() {
       });
     });
 
+    describe('querySubscribe', function() {
+      describe('when one subscribe fails', function() {
+        var finishSubscribe;
+
+        beforeEach(function() {
+          finishSubscribe = {};
+          backend.pubsub._subscribe = function(channel, callback) {
+            finishSubscribe[channel] = callback;
+          };
+          backend.use('query', function(request, next) {
+            request.channels = ['bad', 'other'];
+            next();
+          });
+        });
+
+        it('destroys streams that subscribed before the failure', function(done) {
+          backend.querySubscribe(agent, 'books', {}, {}, function(error) {
+            expect(error.message).to.equal('subscribe failed');
+            expect(backend.pubsub.streamsCount).to.equal(0);
+            done();
+          });
+          finishSubscribe.other();
+          finishSubscribe.bad(new Error('subscribe failed'));
+        });
+
+        it('destroys streams that subscribe after the failure', function(done) {
+          backend.querySubscribe(agent, 'books', {}, {}, function(error) {
+            expect(error.message).to.equal('subscribe failed');
+            finishSubscribe.other();
+            expect(backend.pubsub.streamsCount).to.equal(0);
+            done();
+          });
+          finishSubscribe.bad(new Error('subscribe failed'));
+        });
+
+        it('reports only the first channel failure', function() {
+          var callback = sinon.spy();
+          var error = new Error('subscribe failed');
+          backend.querySubscribe(agent, 'books', {}, {}, callback);
+          finishSubscribe.bad(error);
+          finishSubscribe.other(new Error('another failure'));
+          expect(callback).to.have.been.calledOnceWithExactly(error);
+        });
+      });
+    });
+
     describe('subscribeBulk', function() {
       it('only subscribes once to a duplicated id', function(done) {
         backend.subscribeBulk(agent, 'books', ['1984', '1984'], function(error, streams) {
