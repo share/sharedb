@@ -22,8 +22,8 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "reconnecting-websocket": "^4.4.0",
-    "sharedb": "^3.3.0",
-    "sharedb-mingo-memory": "^2.1.2",
+    "sharedb": "^9.0.0",
+    "sharedb-mingo-memory": "^5.0.4",
     "underscore": "^1.13.6",
     "ws": "^8.12.1"
   },
