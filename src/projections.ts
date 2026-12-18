@@ -20,7 +20,7 @@ export {isOpAllowed};
 function projectSnapshot(fields: Fields, snapshot: ProjectableSnapshot) {
   // Only json0 supported right now
   if (snapshot.type && snapshot.type !== json0.uri) {
-    throw new (Error as any)(
+    throw new ShareDBError(
       ERROR_CODE.ERR_TYPE_CANNOT_BE_PROJECTED,
       'Cannot project snapshots of type ' + snapshot.type
     );
