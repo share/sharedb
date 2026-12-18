@@ -265,6 +265,10 @@ describe('ot', function() {
   });
 
   describe('transform', function() {
+    afterEach(function() {
+      delete (Object.prototype as any).polluted;
+    });
+
     it('fails if the version is specified on both and does not match', function() {
       var op1 = {v: 5, op: [{p: [10], si: 'hi'}]};
       var op2 = {v: 6, op: [{p: [5], si: 'abcde'}]};
@@ -346,6 +350,35 @@ describe('ot', function() {
       var op2 = {v: 6, op: [{p: [5], si: 'abcde'}]};
       expect(ot.transform(type.uri, op1, op2)).equal(undefined);
       expect(op1).eql({op: [{p: [15], si: 'hi'}]});
+    });
+
+    it('op by op with a dangerous path segment fails', function() {
+      var op1 = {v: 6, op: [{p: ['list', 0], ld: {}}]};
+      var op2 = {v: 6, op: [{p: ['list', 0, '__proto__', 'polluted'], oi: 'yes'}]};
+      var error = ot.transform(type.uri, op1, op2) as ShareDBError;
+      expect(({} as any).polluted).to.equal(undefined);
+      expect(error.code).to.equal(ERROR_CODE.ERR_OT_OP_NOT_APPLIED);
+      expect(error.message).to.equal('Invalid path segment');
+      expect(op1).eql({v: 6, op: [{p: ['list', 0], ld: {}}]});
+    });
+
+    it('op by list move to a dangerous index fails', function() {
+      var op1 = {v: 6, op: [{p: ['list', 0, 'polluted'], oi: 'yes'}]};
+      var op2 = {v: 6, op: [{p: ['list', 0], lm: '__proto__'}, {p: ['list'], od: {}}]};
+      var error = ot.transform(type.uri, op1, op2) as ShareDBError;
+      expect(({} as any).polluted).to.equal(undefined);
+      expect(error.code).to.equal(ERROR_CODE.ERR_OT_OP_NOT_APPLIED);
+      expect(error.message).to.equal('Invalid path segment');
+      expect(op1).eql({v: 6, op: [{p: ['list', 0, 'polluted'], oi: 'yes'}]});
+    });
+
+    it('op by list move with a malformed path fails', function() {
+      var op1 = {v: 6, op: [{p: ['list', 0, 'polluted'], oi: 'yes'}]};
+      var op2 = {v: 6, op: [{p: {0: 'list', 1: 0, length: 2}, lm: '__proto__'}]};
+      var error = ot.transform(type.uri, op1, op2) as ShareDBError;
+      expect(error.code).to.equal(ERROR_CODE.ERR_OT_OP_NOT_APPLIED);
+      expect(error.message).to.equal('Missing path');
+      expect(op1).eql({v: 6, op: [{p: ['list', 0, 'polluted'], oi: 'yes'}]});
     });
 
     it('op by noop ok', function() {
@@ -524,6 +557,22 @@ describe('ot', function() {
         expect(error.code).to.equal(ERROR_CODE.ERR_OT_OP_NOT_APPLIED);
         expect(error.message).to.equal('Invalid path segment');
         expect(({} as any).polluted).to.equal(undefined);
+      });
+
+      it('does not replay a list move to a dangerous index', function() {
+        var snapshot = {
+          type: 'http://sharejs.org/types/JSONv0',
+          data: {list: ['a', 'b']}
+        };
+
+        var ops = [{v: 1, op: [{p: ['list', 1], lm: '__proto__'}]}];
+
+        var error = ot.applyOps(snapshot, ops, {
+          _normalizeLegacyJson0Ops: true
+        });
+        expect(error.code).to.equal(ERROR_CODE.ERR_OT_OP_NOT_APPLIED);
+        expect(error.message).to.equal('Invalid path segment');
+        expect(snapshot.data).to.eql({list: ['a', 'b']});
       });
 
       it('replays a legacy op that ot-json0 treats as a no-op', function() {
