@@ -71,7 +71,7 @@ describe('client connection', function() {
     doc.subscribe(function(err) {
       if (err) return done(err);
       var originalStream = agent.subscribedDocs[collection][docId];
-      doc.subscribe(function() {
+      doc.subscribe(function(err) {
         if (err) return done(err);
         expect(originalStream).to.have.property('open', false);
         var newStream = agent.subscribedDocs[collection][docId];

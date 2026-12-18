@@ -84,7 +84,7 @@ function deserializedApply(node, op) {
 // same deserialized apply, and serialize again before returning
 function serializedApply(array, op) {
   if (typeof op.insert === 'number') {
-    array.splice(array.insert, 0, op.value);
+    array.splice(op.insert, 0, op.value);
     return array;
   }
   throw new Error('Op not recognized');

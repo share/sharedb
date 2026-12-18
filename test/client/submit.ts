@@ -1458,6 +1458,7 @@ export = function() {
       });
 
       it('server fetches and transforms by already committed op', function(done) {
+        var db = this.backend.db;
         var doc = this.backend.connect().get('dogs', id);
         var doc2 = this.backend.connect().get('dogs', id);
         doc.create([3], deserializedType.type.uri, function(err) {
@@ -1472,7 +1473,11 @@ export = function() {
                 expect(doc2.data.next.value).equal(3);
                 expect(doc2.data.next.next.value).equal(4);
                 expect(doc2.data.next.next.next).equal(null);
-                done();
+                db.getSnapshot('dogs', id, null, null, function(err, snapshot) {
+                  if (err) return done(err);
+                  expect(snapshot.data).eql([2, 3, 4]);
+                  done();
+                });
               });
             });
           });
