@@ -116,7 +116,21 @@ class SubmitRequest {
     }
 
     var typeId = (this.op as CreateOp).create ? (this.op as CreateOp).create.type : this.snapshot!.type;
-    var type = types.map[typeId!];
+    if (!typeId) {
+      throw new ShareDBError(
+        ERROR_CODE.ERR_DOC_DOES_NOT_EXIST,
+        'Document does not exist'
+      );
+    }
+
+    var type = types.map[typeId];
+    if (!type) {
+      throw new ShareDBError(
+        ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED,
+        'Unknown type'
+      );
+    }
+
     if (typeof type.compose !== 'function') {
       throw new ShareDBError(
         ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_COMPOSE,
