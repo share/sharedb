@@ -37,7 +37,9 @@ function projectSnapshots(fields: Fields, snapshots: ProjectableSnapshot[]) {
 
 function projectOp(fields: Fields, op: AnyOp) {
   if (op.create) {
-    projectSnapshot(fields, op.create);
+    var create = util.shallowCopy(op.create);
+    projectSnapshot(fields, create);
+    op.create = create;
   }
   if ('op' in op) {
     op.op = projectEdit(fields, op.op);
