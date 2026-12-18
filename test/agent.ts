@@ -415,6 +415,62 @@ describe('Agent', function() {
     });
   });
 
+  describe('presence requests', function() {
+    var subscriber;
+    var requester;
+
+    beforeEach(function(done) {
+      backend.close(function(error) {
+        if (error) return done(error);
+        backend = new Backend({presence: true});
+        subscriber = backend.connect();
+        requester = backend.connect();
+        var presence = subscriber.getPresence('room');
+        presence.subscribe(done);
+      });
+    });
+
+    function onRequests(listener) {
+      subscriber.on('receive', function(request) {
+        if (request.data && request.data.a === ACTIONS.presenceRequest) listener(request.data);
+      });
+    }
+
+    it('does not forward a request from an agent that is not subscribed to the channel', function(done) {
+      var messages: any[] = [];
+      subscriber.on('receive', function(request) {
+        messages.push(request.data);
+      });
+      var presence = subscriber.getPresence('room');
+      presence.once('receive', function() {
+        var actions = messages.map(function(message) {
+          return message.a;
+        });
+        expect(actions).to.not.include(ACTIONS.presenceRequest);
+        expect(actions).to.include(ACTIONS.presence);
+        done();
+      });
+      // The request is not allowed, but presence on the same channel is, so we know when to stop waiting
+      requester._requestRemotePresence('room');
+      requester.getPresence('room').create('requester').submit({name: 'Requester'}, function(error) {
+        if (error) done(error);
+      });
+    });
+
+    it('forwards a request from an agent that is subscribed to the channel', function(done) {
+      var count = 0;
+      onRequests(function() {
+        count++;
+        // One from the subscribe itself, and one from the explicit request
+        if (count === 2) done();
+      });
+      requester.getPresence('room').subscribe(function(error) {
+        if (error) return done(error);
+        requester._requestRemotePresence('room');
+      });
+    });
+  });
+
   describe('cleanup', function() {
     var connection;
 
