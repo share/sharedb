@@ -4,13 +4,13 @@ import ShareDBError = require('./error');
 import util = require('./util');
 import type Agent = require('./agent');
 import type Backend = require('./backend');
-import type DB = require('./db');
 import type OpStream = require('./op-stream');
 import type {QueryDiff} from './message-actions';
 import type {CommittedOp} from './ot';
 import type {ProjectionFields, ReadonlyProjection, Rejection, Snapshot} from './sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
+var POLL_DOC_DB_METHODS = ['queryPollDoc', 'getSnapshot'] as const;
 
 type PollCallback = (err?: Rejection | null) => void;
 type IdsDiff = Array<arraydiff.InsertDiff<string> | arraydiff.RemoveDiff | arraydiff.MoveDiff>;
@@ -18,7 +18,7 @@ type IdsDiff = Array<arraydiff.InsertDiff<string> | arraydiff.RemoveDiff | array
 class QueryEmitter {
   backend: Backend;
   agent: Agent;
-  db: DB;
+  db: Backend.SubscribableDB;
   index: string;
   query: any;
   collection: string;
@@ -38,10 +38,15 @@ class QueryEmitter {
   _pollIntervalId: ReturnType<typeof setTimeout> | null;
   _defaultCallback: PollCallback | undefined;
 
-  constructor(request: Backend.middleware.QueryContext, streams: OpStream[], ids: string[], extra?: unknown) {
+  constructor(
+    request: Backend.middleware.QueryContext & {db: Backend.SubscribableDB},
+    streams: OpStream[],
+    ids: string[],
+    extra?: unknown
+  ) {
     this.backend = request.backend;
     this.agent = request.agent;
-    this.db = request.db!;
+    this.db = request.db;
     this.index = request.index;
     this.query = request.query;
     this.collection = request.collection;
@@ -53,7 +58,7 @@ class QueryEmitter {
     this.extra = extra;
 
     this.skipPoll = this.options.skipPoll || util.doNothing;
-    this.canPollDoc = util.hasMethods(this.db, ['queryPollDoc', 'getSnapshot']) &&
+    this.canPollDoc = util.hasMethods(this.db, POLL_DOC_DB_METHODS) &&
       this.db.canPollDoc(this.collection, this.query);
     this.pollDebounce =
       (typeof this.options.pollDebounce === 'number') ? this.options.pollDebounce :
@@ -297,7 +302,14 @@ class QueryEmitter {
   queryPollDoc(id: string, callback: PollCallback) {
     var emitter = this;
     var start = Date.now();
-    this.db.queryPollDoc(this.collection, id, this.query, this.options, function(err, matches) {
+    if (!util.hasMethods(this.db, POLL_DOC_DB_METHODS)) {
+      return callback(new ShareDBError(
+        ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED,
+        'DB does not implement queryPollDoc and getSnapshot'
+      ));
+    }
+    var db = this.db;
+    db.queryPollDoc(this.collection, id, this.query, this.options, function(err, matches) {
       if (err) return callback(err);
       emitter._emitTiming('queryEmitter.pollDoc', start);
 
@@ -314,7 +326,7 @@ class QueryEmitter {
 
         // We can get the result to send to the client async, since there is a
         // delay in sending to the client anyway
-        emitter.db.getSnapshot(emitter.collection, id, emitter.fields, snapshotOptions, function(err, snapshot) {
+        db.getSnapshot(emitter.collection, id, emitter.fields, snapshotOptions, function(err, snapshot) {
           if (err) return callback(err);
           var snapshots = [snapshot];
           var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;

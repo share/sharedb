@@ -149,6 +149,19 @@ describe('Backend', function() {
           });
         });
 
+        REQUIRED_TO_POLL_DOC.forEach(function(missing) {
+          it('errors if queryPollDoc() is called on the emitter without ' + missing + '()', function(done) {
+            var connection = connectWithExtraDb(allMethodsExcept(missing));
+            backend.querySubscribe(connection.agent, 'books', {}, {db: 'partial'}, function(error, emitter) {
+              if (error) return done(error);
+              emitter.queryPollDoc('1984', function(error) {
+                expect(error).to.include({code: 'ERR_DATABASE_METHOD_NOT_IMPLEMENTED'});
+                done();
+              });
+            });
+          });
+        });
+
         it('polls only the changed doc with every method if canPollDoc() returns true', function(done) {
           var connection = connectWithExtraDb(ALL_METHODS);
           var queryPoll = sinon.spy(backend.extraDbs.partial, 'queryPoll');

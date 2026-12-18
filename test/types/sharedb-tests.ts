@@ -264,6 +264,9 @@ backend.use('query', (context, callback) => {
     // @ts-expect-error
     context.fields.secret = true;
   }
+  const queryDb: ShareDB.DB | ShareDB.ExtraDB | null = context.db;
+  // @ts-expect-error :: the query may run against an extra DB
+  const fullDb: ShareDB.DB | null = context.db;
   callback();
 });
 backend.use('receive', (context, callback) => {
@@ -340,6 +343,10 @@ backend.on('submitRequestEnd', (error, request) => {
 
 const connection = backend.connect();
 const agent = connection.agent!;
+const queryEmitter = agent.subscribedQueries['1'];
+queryEmitter.db.queryPoll('examples', {}, {}, () => {});
+// @ts-expect-error :: a subscribable DB need not implement queryPollDoc
+queryEmitter.db.queryPollDoc('examples', 'counter', {}, {}, () => {});
 const netRequest = {}; // Passed through to 'connect' middleware, not used by sharedb itself
 const connectionWithReq = backend.connect(null, netRequest);
 const reboundConnection = backend.connect(backend.connect(), netRequest);

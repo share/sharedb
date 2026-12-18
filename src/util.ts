@@ -19,7 +19,10 @@ export const hasOwn: (obj: object, prop: PropertyKey) => boolean = (Object as an
   return Object.prototype.hasOwnProperty.call(obj, prop);
 };
 
-export function hasMethods<T extends object>(object: T, names: Array<keyof T>): boolean {
+export function hasMethods<T extends object, K extends keyof T>(
+  object: T,
+  names: ReadonlyArray<K>
+): object is T & Required<Pick<T, K>> {
   return names.every(function(name) {
     return typeof object[name] === 'function';
   });
