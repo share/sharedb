@@ -841,21 +841,14 @@ class Backend {
       collection: collection,
       versions: versions
     };
-    var subscribeFailed = false;
-    async.each(ids, function(id, eachCb) {
-      var channel = backend.getDocChannel(collection, id);
-      backend.pubsub.subscribe(channel, function(err, stream) {
-        if (err) return eachCb(err);
-        if (subscribeFailed) return stream.destroy();
-        streams[id] = stream;
-        eachCb();
+    var channels = ids.map(function(id) {
+      return backend.getDocChannel(collection, id);
+    });
+    subscribeChannels(backend.pubsub, channels, function(err, subscribed) {
+      if (err) return callback(err);
+      ids.forEach(function(id, i) {
+        streams[id] = subscribed[i];
       });
-    }, function(err) {
-      if (err) {
-        subscribeFailed = true;
-        destroyStreams(streams);
-        return callback(err);
-      }
       if (doFetch) {
         // If an array of ids, get current snapshots
         backend.fetchBulk(agent, index, ids, function(err, snapshotMap) {
@@ -948,15 +941,7 @@ class Backend {
         return callback(new ShareDBError(ERROR_CODE.ERR_QUERY_CHANNEL_MISSING, 'Required minimum one query channel.'));
       }
 
-      var streams: OpStream[] = [];
-
-      function destroyStreams() {
-        streams.forEach(function(stream) {
-          stream.destroy();
-        });
-      }
-
-      function createQueryEmitter(subscribeRequest: SubscribeQueryContext) {
+      function createQueryEmitter(subscribeRequest: SubscribeQueryContext, streams: OpStream[]) {
         if (options.ids) {
           var queryEmitter = new QueryEmitter(subscribeRequest, streams, options.ids);
           backend.emit('timing', 'querySubscribe.reconnect', Date.now() - start, subscribeRequest);
@@ -966,7 +951,7 @@ class Backend {
         // Issue query on db to get our initial results
         backend._query(agent, subscribeRequest, function(err, snapshots, extra) {
           if (err) {
-            destroyStreams();
+            destroyStreams(streams);
             return callback(err);
           }
           var ids = pluckIds(snapshots!);
@@ -976,19 +961,9 @@ class Backend {
         });
       }
 
-      channels.forEach(function(channel) {
-        backend.pubsub.subscribe(channel, function(err, stream) {
-          if (err) {
-            destroyStreams();
-            return callback(err);
-          }
-          streams.push(stream);
-
-          var subscribedToAllChannels = streams.length === channels.length;
-          if (subscribedToAllChannels) {
-            createQueryEmitter(request);
-          }
-        });
+      subscribeChannels(backend.pubsub, channels, function(err, streams) {
+        if (err) return callback(err);
+        createQueryEmitter(request, streams);
       });
     });
   }
@@ -1460,10 +1435,33 @@ namespace Backend {
 
 emitter.mixin(Backend);
 
-function destroyStreams(streams: {[id: string]: OpStream}) {
-  for (var id in streams) {
-    streams[id].destroy();
-  }
+function subscribeChannels(
+  pubsub: Backend.PubSub,
+  channels: string[],
+  callback: (err: Error | null | undefined, streams: OpStream[]) => void
+) {
+  var streams: OpStream[] = [];
+  var failed = false;
+  async.eachOf(channels, function(channel, i, next) {
+    pubsub.subscribe(channel, function(err, stream) {
+      if (err) return next(err);
+      if (failed) return stream.destroy();
+      streams[i as number] = stream;
+      next();
+    });
+  }, function(err) {
+    if (err) {
+      failed = true;
+      destroyStreams(streams);
+    }
+    callback(err, streams);
+  });
+}
+
+function destroyStreams(streams: {[id: string]: OpStream} | OpStream[]) {
+  Object.values(streams).forEach(function(stream) {
+    stream.destroy();
+  });
 }
 function uniqueIds(ids: string[]) {
   var seen: {[id: string]: true} = Object.create(null);
