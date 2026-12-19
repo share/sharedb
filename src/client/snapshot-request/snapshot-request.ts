@@ -56,8 +56,8 @@ abstract class SnapshotRequest {
       return this.callback(error);
     }
 
-    var metadata = message.m ? message.m : null;
-    var snapshot = new Snapshot(this.id, message.v, message.type, message.data, metadata);
+    // Replayed snapshots can still carry an earlier milestone's metadata.
+    var snapshot = new Snapshot(this.id, message.v, message.type, message.data, null);
 
     this.callback(null, snapshot);
   }

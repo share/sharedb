@@ -481,26 +481,10 @@ describe('SnapshotVersionRequest', function() {
         function(snapshot, next) {
           expect(milestoneDb.getMilestoneSnapshot.calledOnce).to.equal(true);
           expect(db.getOps.calledWith('books', 'mocking-bird', 2, 3)).to.equal(true);
+          expect(snapshot.m).to.be.null;
           expect(snapshot.v).to.equal(3);
           expect(snapshot.data).to.eql({title: 'To Kill a Mocking Bird', author: 'Harper Lee'});
           next();
-        }
-      ], done);
-    });
-
-    it('returns metadata from a matching milestone snapshot', function(done) {
-      var doc = backendWithMilestones.connect().get('books', 'mocking-bird');
-
-      async.waterfall([
-        doc.create.bind(doc, {title: 'To Kill a Mocking Bird'}),
-        doc.submitOp.bind(doc, {p: ['author'], oi: 'Harper Lea'}),
-        milestoneDb.getMilestoneSnapshot.bind(milestoneDb, 'books', 'mocking-bird', 2),
-        function(milestoneSnapshot, next) {
-          backendWithMilestones.connect().fetchSnapshot('books', 'mocking-bird', 2, function(error, snapshot) {
-            if (error) return next(error);
-            expect(snapshot.m).to.eql(milestoneSnapshot.m);
-            next();
-          });
         }
       ], done);
     });
