@@ -481,6 +481,7 @@ describe('SnapshotVersionRequest', function() {
         function(snapshot, next) {
           expect(milestoneDb.getMilestoneSnapshot.calledOnce).to.equal(true);
           expect(db.getOps.calledWith('books', 'mocking-bird', 2, 3)).to.equal(true);
+          expect(snapshot.m).to.be.null;
           expect(snapshot.v).to.equal(3);
           expect(snapshot.data).to.eql({title: 'To Kill a Mocking Bird', author: 'Harper Lee'});
           next();

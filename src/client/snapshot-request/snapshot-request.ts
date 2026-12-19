@@ -65,8 +65,8 @@ abstract class SnapshotRequest {
       return (this.callback as (error: ShareDBError) => void)(error);
     }
 
-    var metadata = message.meta ? message.meta : null;
-    var snapshot = new Snapshot(this.id, message.v, message.type, message.data, metadata);
+    // Replayed snapshots can still carry an earlier milestone's metadata.
+    var snapshot = new Snapshot(this.id, message.v, message.type, message.data, null);
 
     this.callback(null, snapshot);
   }
