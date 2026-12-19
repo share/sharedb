@@ -514,7 +514,10 @@ class Agent<TCustom = any> {
     ) {
       // Bulk request
       if (request.c == null) return 'Invalid collection';
-      var bulkError = checkBulkData(request.b, request.a !== ACTIONS.bulkUnsubscribe);
+      if (request.a === ACTIONS.bulkUnsubscribe && !Array.isArray(request.b)) {
+        return 'Invalid bulk subscribe data';
+      }
+      var bulkError = checkBulkData(request.b);
       if (bulkError) return bulkError;
     } else if (request.a === ACTIONS.handshake) {
       if (isInvalidProtocol(request.protocol) || isInvalidProtocol(request.protocolMinor)) return 'Invalid protocol';
@@ -1108,13 +1111,12 @@ function isInvalidProtocol(value) {
   return value != null && typeof value !== 'number' && typeof value !== 'string';
 }
 
-function checkBulkData(data, allowVersions) {
+function checkBulkData(data) {
   if (!data || typeof data !== 'object') return 'Invalid bulk subscribe data';
   if (Array.isArray(data)) {
     if (data.some(isInvalidName)) return 'Invalid id';
     return;
   }
-  if (!allowVersions) return 'Invalid bulk subscribe data';
   for (var id in data) {
     if (isInvalidName(id)) return 'Invalid id';
     if (isInvalidVersion(data[id])) return 'Invalid version';

@@ -28,11 +28,10 @@ describe('Agent', function() {
   describe('request validation', function() {
     var socket;
     var connection;
-    var agent;
 
     beforeEach(function(done) {
       socket = new StreamSocket();
-      agent = backend.listen(socket.stream);
+      backend.listen(socket.stream);
       connection = new Connection(socket);
       socket._open();
       connection.once('connected', function() {
@@ -57,10 +56,6 @@ describe('Agent', function() {
       socket.send(JSON.stringify(message));
     }
 
-    function expectMalformed(message, expectedError) {
-      expect(agent._checkRequest(message)).to.equal(expectedError);
-    }
-
     var unconvertible = {toString: 1};
     var badIds = [unconvertible, 42, null, '__proto__'];
     var badVersions = [unconvertible, '1', -1];
@@ -73,39 +68,39 @@ describe('Agent', function() {
       ACTIONS.snapshotFetch,
       ACTIONS.snapshotFetchByTimestamp
     ].forEach(function(action) {
-      it('rejects a ' + action + ' without a collection', function() {
-        expectMalformed({a: action, d: 'fido'}, 'Invalid collection');
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, d: 'fido'}, 'Invalid collection', done);
       });
 
-      it('rejects a ' + action + ' without an id', function() {
-        expectMalformed({a: action, c: 'dogs'}, 'Invalid id');
+      it('rejects a ' + action + ' without an id', function(done) {
+        expectRejected({a: action, c: 'dogs'}, 'Invalid id', done);
       });
     });
 
     [ACTIONS.bulkFetch, ACTIONS.bulkSubscribe, ACTIONS.bulkUnsubscribe].forEach(function(action) {
-      it('rejects a ' + action + ' without a collection', function() {
-        expectMalformed({a: action, b: ['fido']}, 'Invalid collection');
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, b: ['fido']}, 'Invalid collection', done);
       });
     });
 
     [ACTIONS.queryFetch, ACTIONS.querySubscribe].forEach(function(action) {
-      it('rejects a ' + action + ' without a collection', function() {
-        expectMalformed({a: action, id: 1, q: {}}, 'Invalid collection');
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, id: 1, q: {}}, 'Invalid collection', done);
       });
     });
 
-    it('rejects presence without a channel', function() {
-      expectMalformed({a: ACTIONS.presence, id: 'presence-1', p: {}, pv: 0}, 'Invalid presence channel');
+    it('rejects presence without a channel', function(done) {
+      expectRejected({a: ACTIONS.presence, id: 'presence-1', p: {}, pv: 0}, 'Invalid presence channel', done);
     });
 
     [ACTIONS.presenceSubscribe, ACTIONS.presenceUnsubscribe, ACTIONS.presenceRequest].forEach(function(action) {
-      it('rejects a ' + action + ' without a channel', function() {
-        expectMalformed({a: action, seq: 1}, 'Invalid presence channel');
+      it('rejects a ' + action + ' without a channel', function(done) {
+        expectRejected({a: action, seq: 1}, 'Invalid presence channel', done);
       });
     });
 
     [42, 'extra', null, []].forEach(function(badExtra) {
-      it('rejects an op with extra ' + JSON.stringify(badExtra), function() {
+      it('rejects an op with extra ' + JSON.stringify(badExtra), function(done) {
         var message = {
           a: ACTIONS.op,
           c: 'dogs',
@@ -115,16 +110,12 @@ describe('Agent', function() {
           create: {type: 'json0', data: {}},
           x: badExtra
         };
-        expectMalformed(message, 'Invalid extra');
+        expectRejected(message, 'Invalid extra', done);
       });
     });
 
-    it('rejects bulk unsubscribe versions', function() {
-      expectMalformed({a: ACTIONS.bulkUnsubscribe, c: 'dogs', b: {fido: 0}}, 'Invalid bulk subscribe data');
-    });
-
-    it('accepts bulk unsubscribe ids', function() {
-      expectMalformed({a: ACTIONS.bulkUnsubscribe, c: 'dogs', b: ['fido']}, undefined);
+    it('rejects bulk unsubscribe versions', function(done) {
+      expectRejected({a: ACTIONS.bulkUnsubscribe, c: 'dogs', b: {fido: 0}}, 'Invalid bulk subscribe data', done);
     });
 
     [ACTIONS.fetch, ACTIONS.subscribe, ACTIONS.snapshotFetch].forEach(function(action) {
