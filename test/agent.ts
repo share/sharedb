@@ -60,6 +60,64 @@ describe('Agent', function() {
     var badIds = [unconvertible, 42, null, '__proto__'];
     var badVersions = [unconvertible, '1', -1];
 
+    [
+      ACTIONS.op,
+      ACTIONS.fetch,
+      ACTIONS.subscribe,
+      ACTIONS.unsubscribe,
+      ACTIONS.snapshotFetch,
+      ACTIONS.snapshotFetchByTimestamp
+    ].forEach(function(action) {
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, d: 'fido'}, 'Invalid collection', done);
+      });
+
+      it('rejects a ' + action + ' without an id', function(done) {
+        expectRejected({a: action, c: 'dogs'}, 'Invalid id', done);
+      });
+    });
+
+    [ACTIONS.bulkFetch, ACTIONS.bulkSubscribe, ACTIONS.bulkUnsubscribe].forEach(function(action) {
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, b: ['fido']}, 'Invalid collection', done);
+      });
+    });
+
+    [ACTIONS.queryFetch, ACTIONS.querySubscribe].forEach(function(action) {
+      it('rejects a ' + action + ' without a collection', function(done) {
+        expectRejected({a: action, id: 1, q: {}}, 'Invalid collection', done);
+      });
+    });
+
+    it('rejects presence without a channel', function(done) {
+      expectRejected({a: ACTIONS.presence, id: 'presence-1', p: {}, pv: 0}, 'Invalid presence channel', done);
+    });
+
+    [ACTIONS.presenceSubscribe, ACTIONS.presenceUnsubscribe, ACTIONS.presenceRequest].forEach(function(action) {
+      it('rejects a ' + action + ' without a channel', function(done) {
+        expectRejected({a: action, seq: 1}, 'Invalid presence channel', done);
+      });
+    });
+
+    [42, 'extra', null, []].forEach(function(badExtra) {
+      it('rejects an op with extra ' + JSON.stringify(badExtra), function(done) {
+        var message = {
+          a: ACTIONS.op,
+          c: 'dogs',
+          d: 'fido',
+          v: 0,
+          seq: 1,
+          create: {type: 'json0', data: {}},
+          x: badExtra
+        };
+        expectRejected(message, 'Invalid extra', done);
+      });
+    });
+
+    it('rejects bulk unsubscribe versions', function(done) {
+      expectRejected({a: ACTIONS.bulkUnsubscribe, c: 'dogs', b: {fido: 0}}, 'Invalid bulk subscribe data', done);
+    });
+
     [ACTIONS.fetch, ACTIONS.subscribe, ACTIONS.snapshotFetch].forEach(function(action) {
       badVersions.forEach(function(badVersion) {
         it('rejects a ' + action + ' with version ' + JSON.stringify(badVersion), function(done) {
@@ -86,15 +144,17 @@ describe('Agent', function() {
         });
       });
 
-      badVersions.forEach(function(badVersion) {
-        it('rejects a ' + action + ' with version ' + JSON.stringify(badVersion), function(done) {
-          expectRejected({a: action, c: 'dogs', b: {fido: badVersion}}, 'Invalid version', done);
+      if (action !== ACTIONS.bulkUnsubscribe) {
+        badVersions.forEach(function(badVersion) {
+          it('rejects a ' + action + ' with version ' + JSON.stringify(badVersion), function(done) {
+            expectRejected({a: action, c: 'dogs', b: {fido: badVersion}}, 'Invalid version', done);
+          });
         });
-      });
 
-      it('rejects a ' + action + ' with a __proto__ key in its version map', function(done) {
-        expectRejected({a: action, c: 'dogs', b: JSON.parse('{"__proto__": 0}')}, 'Invalid id', done);
-      });
+        it('rejects a ' + action + ' with a __proto__ key in its version map', function(done) {
+          expectRejected({a: action, c: 'dogs', b: JSON.parse('{"__proto__": 0}')}, 'Invalid id', done);
+        });
+      }
     });
 
     [ACTIONS.queryFetch, ACTIONS.querySubscribe].forEach(function(action) {
