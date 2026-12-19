@@ -1,6 +1,6 @@
 {
   "name": "sharedb",
-  "version": "9.0.0-beta.1",
+  "version": "9.0.0",
   "description": "JSON OT database backend",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -29,6 +29,7 @@
     "ot-json0-v2": "https://github.com/ottypes/json0#90a3ae26364c4fa3b19b6df34dad46707a704421",
     "ot-json1": "^1.0.2",
     "rich-text": "^4.1.0",
+    "semver": "^7.8.6",
     "sharedb-legacy": "npm:sharedb@1.1.0",
     "sinon": "^22.0.0",
     "sinon-chai": "^4.0.1",

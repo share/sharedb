@@ -1,6 +1,6 @@
 import ReconnectingWebSocket from 'reconnecting-websocket';
-import {json1} from 'sharedb-client-browser/dist/ot-json1-umd.cjs';
-import sharedb from 'sharedb-client-browser/dist/sharedb-client-umd.cjs';
+import json1 from 'ot-json1';
+import sharedb from 'sharedb/lib/client';
 
 // Open WebSocket connection to ShareDB server
 var socket = new ReconnectingWebSocket('ws://' + window.location.host + '/ws', [], {

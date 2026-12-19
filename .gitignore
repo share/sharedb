@@ -37,6 +37,7 @@ coverage
 # Dependency directories
 node_modules
 package-lock.json
+!/examples/counter-json1-vite/package-lock.json
 jspm_packages
 
 # Compiled from src/

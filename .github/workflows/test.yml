@@ -56,3 +56,14 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           parallel-finished: true
+
+  examples:
+    name: Example sharedb ranges
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install
+      run: npm install --ignore-scripts
+    - name: Check
+      run: node scripts/check-example-sharedb-ranges.js

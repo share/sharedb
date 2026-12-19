@@ -22,6 +22,7 @@ import type {CommittedOp} from './ot';
 import type {RejectionCallback, ResultCallback, SnapshotMap} from './util';
 
 var ERROR_CODE = ShareDBError.CODES;
+var SUBSCRIBE_DB_METHODS = ['canPollDoc', 'skipPoll', 'queryPoll', 'getSnapshotBulk'] as const;
 
 type ActionContextMap = Backend.middleware.ActionContextMap;
 type BaseContext = Backend.middleware.BaseContext;
@@ -35,7 +36,8 @@ type OpsMap = {[id: string]: CommittedOp[]};
 type ReadSnapshotsError = ShareDBError & {idToError: {[id: string]: string | Error}};
 type OpsOptions = {metadata?: boolean; agentCustom?: unknown};
 type QueryOptions = {[option: string]: any};
-type QueryContextWithDb = Backend.middleware.QueryContext & {db: Backend.DB};
+type QueryContextWithDb = Backend.middleware.QueryContext & {db: Backend.DB | Backend.ExtraDB};
+type SubscribeQueryContext = QueryContextWithDb & {db: Backend.SubscribableDB};
 type QueryCallback = (
   err: ShareDB.Rejection | null | undefined,
   snapshots?: ShareDB.Snapshot[],
@@ -442,7 +444,7 @@ class Backend {
     });
   }
 
-  _getSnapshotProjection<P>(db: Backend.DB, projection: P) {
+  _getSnapshotProjection<P>(db: Backend.ExtraDB, projection: P) {
     return (db.projectsSnapshots) ? null : projection;
   }
 
@@ -918,46 +920,50 @@ class Backend {
     var backend = this;
     backend._triggerQuery(agent, index, query, options, function(err, request) {
       if (err) return callback(err);
-      if (request!.db.disableSubscribe) {
+      if (!supportsSubscribe(request!)) {
         return callback(new ShareDBError(
           ERROR_CODE.ERR_DATABASE_DOES_NOT_SUPPORT_SUBSCRIBE,
           'DB does not support subscribe'
         ));
       }
 
-      var channels = request!.channels;
+      var channels = request.channels;
 
-      if (request!.channel) {
+      if (request.channel) {
         logger.warn(
           '[DEPRECATED] "query" middleware\'s context.channel is deprecated, use context.channels instead. ' +
           'Read more: https://share.github.io/sharedb/middleware/actions#query'
         );
-        channels = [request!.channel];
+        channels = [request.channel];
       }
 
       if (!channels || !channels.length) {
         return callback(new ShareDBError(ERROR_CODE.ERR_QUERY_CHANNEL_MISSING, 'Required minimum one query channel.'));
       }
 
-      subscribeChannels(backend.pubsub, channels, function(err, streams) {
-        if (err) return callback(err);
+      function createQueryEmitter(subscribeRequest: SubscribeQueryContext, streams: OpStream[]) {
         if (options.ids) {
-          var queryEmitter = new QueryEmitter(request!, streams, options.ids);
-          backend.emit('timing', 'querySubscribe.reconnect', Date.now() - start, request);
+          var queryEmitter = new QueryEmitter(subscribeRequest, streams, options.ids);
+          backend.emit('timing', 'querySubscribe.reconnect', Date.now() - start, subscribeRequest);
           callback(null, queryEmitter);
           return;
         }
         // Issue query on db to get our initial results
-        backend._query(agent, request!, function(err, snapshots, extra) {
+        backend._query(agent, subscribeRequest, function(err, snapshots, extra) {
           if (err) {
             destroyStreams(streams);
             return callback(err);
           }
           var ids = pluckIds(snapshots!);
-          var queryEmitter = new QueryEmitter(request!, streams, ids, extra);
-          backend.emit('timing', 'querySubscribe.initial', Date.now() - start, request);
+          var queryEmitter = new QueryEmitter(subscribeRequest, streams, ids, extra);
+          backend.emit('timing', 'querySubscribe.initial', Date.now() - start, subscribeRequest);
           callback(null, queryEmitter, snapshots, extra);
         });
+      }
+
+      subscribeChannels(backend.pubsub, channels, function(err, streams) {
+        if (err) return callback(err);
+        createQueryEmitter(request, streams);
       });
     });
   }
@@ -1314,10 +1320,16 @@ namespace Backend {
     presence?: boolean;
   }
 
-  export interface ExtraDB {
+  export interface ExtraDB extends Partial<Pick<
+    DB,
+    'disableSubscribe' | 'canPollDoc' | 'skipPoll' | 'queryPoll' | 'queryPollDoc' | 'getSnapshot' | 'getSnapshotBulk' |
+    'pollDebounce' | 'pollInterval' | 'projectsSnapshots'
+  >> {
     query: DBQueryMethod;
     close(callback?: ShareDB.BasicCallback): void;
   }
+
+  export type SubscribableDB = ExtraDB & Required<Pick<ExtraDB, typeof SUBSCRIBE_DB_METHODS[number]>>;
 
   export interface BackendEventListenerMap {
     error: (err: globalThis.Error) => void;
@@ -1396,7 +1408,7 @@ namespace Backend {
       channels: string[];
       query: any;
       options?: {[key: string]: any};
-      db: DB | null;
+      db: DB | ExtraDB | null;
       snapshotProjection: ShareDB.ReadonlyProjection | null;
     }
 
@@ -1462,7 +1474,12 @@ function uniqueIds(ids: string[]) {
 
 function getExtraDb(backend: Backend, name: unknown) {
   if (typeof name !== 'string' || !util.hasOwn(backend.extraDbs, name)) return null;
-  return backend.extraDbs[name] as Backend.DB;
+  return backend.extraDbs[name];
+}
+
+function supportsSubscribe(request: QueryContextWithDb): request is SubscribeQueryContext {
+  var db = request.db;
+  return !db.disableSubscribe && util.hasMethods(db, SUBSCRIBE_DB_METHODS);
 }
 
 function pluckIds(snapshots: ShareDB.Snapshot[]) {
