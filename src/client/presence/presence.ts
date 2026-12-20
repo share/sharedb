@@ -123,15 +123,22 @@ class Presence<T = any> {
   }
 
   _handleSubscribe(error: ShareDBError | null, seq: number) {
-    if (this.wantSubscribe) this.subscribed = true;
     var callback = this._subscriptionCallback(seq);
+    if (error) this._rollBackWantSubscribe();
+    else if (this.wantSubscribe) this.subscribed = true;
     this._callbackOrEmit(error, callback);
   }
 
   _handleUnsubscribe(error: ShareDBError | null, seq: number) {
-    this.subscribed = false;
     var callback = this._subscriptionCallback(seq);
+    if (error) this._rollBackWantSubscribe();
+    else this.subscribed = false;
     this._callbackOrEmit(error, callback);
+  }
+
+  _rollBackWantSubscribe() {
+    if (Object.keys(this._subscriptionCallbacksBySeq).length) return;
+    this.wantSubscribe = this.subscribed;
   }
 
   _receiveUpdate(error: ShareDBError | null, message: PresenceMessage) {
