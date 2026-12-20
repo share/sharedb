@@ -1,8 +1,13 @@
 import {type as json0} from 'ot-json0';
 import ShareDBError = require('./error');
 import util = require('./util');
+import type {AnyOp} from './ot';
+import type {Path, ProjectionFields} from './sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
+
+type Fields = Readonly<ProjectionFields>;
+type ProjectableSnapshot = {type?: string | null; data?: any};
 
 export {projectSnapshot};
 export {projectSnapshots};
@@ -12,7 +17,7 @@ export {isOpAllowed};
 
 
 // Project a snapshot in place to only include specified fields
-function projectSnapshot(fields, snapshot) {
+function projectSnapshot(fields: Fields, snapshot: ProjectableSnapshot) {
   // Only json0 supported right now
   if (snapshot.type && snapshot.type !== json0.uri) {
     throw new (Error as any)(
@@ -23,14 +28,14 @@ function projectSnapshot(fields, snapshot) {
   snapshot.data = projectData(fields, snapshot.data);
 }
 
-function projectSnapshots(fields, snapshots) {
+function projectSnapshots(fields: Fields, snapshots: ProjectableSnapshot[]) {
   for (var i = 0; i < snapshots.length; i++) {
     var snapshot = snapshots[i];
     projectSnapshot(fields, snapshot);
   }
 }
 
-function projectOp(fields, op) {
+function projectOp(fields: Fields, op: AnyOp) {
   if (op.create) {
     projectSnapshot(fields, op.create);
   }
@@ -39,7 +44,7 @@ function projectOp(fields, op) {
   }
 }
 
-function projectEdit(fields, op) {
+function projectEdit(fields: Fields, op: Array<{p: Path; oi?: any; od?: any}>) {
   // So, we know the op is a JSON op
   var result: any[] = [];
 
@@ -69,7 +74,7 @@ function projectEdit(fields, op) {
   return result;
 }
 
-function isOpAllowed(knownType, fields, op) {
+function isOpAllowed(knownType: string | null | undefined, fields: Fields, op: AnyOp) {
   if (op.create) {
     return isSnapshotAllowed(fields, op.create);
   }
@@ -82,7 +87,7 @@ function isOpAllowed(knownType, fields, op) {
 }
 
 // Basically, would the projected version of this data be the same as the original?
-function isSnapshotAllowed(fields, snapshot) {
+function isSnapshotAllowed(fields: Fields, snapshot: ProjectableSnapshot) {
   if (snapshot.type && snapshot.type !== json0.uri) {
     return false;
   }
@@ -99,7 +104,7 @@ function isSnapshotAllowed(fields, snapshot) {
   return true;
 }
 
-function isEditAllowed(fields, op) {
+function isEditAllowed(fields: Fields, op: unknown) {
   if (!Array.isArray(op)) return false;
   for (var i = 0; i < op.length; i++) {
     var path = op[i] && op[i].p;
@@ -111,11 +116,11 @@ function isEditAllowed(fields, op) {
   return true;
 }
 
-function isFieldAllowed(fields, field) {
+function isFieldAllowed(fields: Fields, field: string | number) {
   return util.hasOwn(fields, field) && !!fields[field];
 }
 
-function projectData(fields, data) {
+function projectData(fields: Fields, data: any) {
   // Return back null or undefined
   if (data == null) {
     return data;
@@ -125,7 +130,7 @@ function projectData(fields, data) {
     return null;
   }
   // Shallow copy of each field
-  var result = {};
+  var result: {[field: string]: unknown} = {};
   for (var key in fields) {
     if (util.hasOwn(data, key)) {
       result[key] = data[key];

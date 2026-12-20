@@ -78,6 +78,14 @@ Optional
 
 > An object whose values are extra `DB` instances which can be [queried]({{ site.baseurl }}{% link api/query.md %}). The keys are the names that can be passed into the query options `db` field
 
+> The methods an extra `DB` needs depend on how it's queried:
+>
+> - Fetch queries need `query()` and `close()`
+> - Subscribe queries also need `canPollDoc()`, `skipPoll()`, `queryPoll()` and `getSnapshotBulk()`, and otherwise fail with `ERR_DATABASE_DOES_NOT_SUPPORT_SUBSCRIBE`
+> - If `canPollDoc()` returns `true`, `queryPollDoc()` and `getSnapshot()` are needed to poll just the changed document. Without them, the whole query is polled
+>
+> A class that extends `DB` inherits all of these, so set `disableSubscribe` to `true` on one that only implements `query()`.
+
 {: .d-inline-block }
 
 `suppressPublish` -- boolean

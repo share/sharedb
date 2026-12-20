@@ -77,6 +77,31 @@ const options: ShareDB.ShareDBOptions = {
   }
 };
 
+const extraDb = new CustomExtraDb();
+new ShareDB({
+  extraDbs: {
+    fetchOnly: {
+      disableSubscribe: true,
+      query: extraDb.query,
+      close: extraDb.close
+    },
+    subscribable: {
+      query: extraDb.query,
+      close: extraDb.close,
+      canPollDoc: () => false,
+      skipPoll: () => false,
+      queryPoll: (collection, query, options, callback) => callback(null, []),
+      queryPollDoc: (collection, id, query, options, callback) => callback(null, true),
+      getSnapshot: (collection, id, fields, options, callback) => callback(null, null),
+      getSnapshotBulk: (collection, ids, fields, options, callback) => callback(null, {}),
+      pollDebounce: 100,
+      pollInterval: 1000,
+      projectsSnapshots: true
+    },
+    memory: new ShareDB.MemoryDB()
+  }
+});
+
 const backend = new ShareDB(options);
 console.log(backend.db);
 backend.on('error', (error) => console.error(error));
@@ -182,7 +207,7 @@ for (const action of submitRelatedActions) {
       (request.op as ShareDB.EditOp).op,
       (request.op as ShareDB.CreateOp).create,
       (request.op as ShareDB.DeleteOp).del,
-      request.extra.source
+      request.extra?.source
     );
     request.custom.seen = true;
     callback();
@@ -239,6 +264,9 @@ backend.use('query', (context, callback) => {
     // @ts-expect-error
     context.fields.secret = true;
   }
+  const queryDb: ShareDB.DB | ShareDB.ExtraDB | null = context.db;
+  // @ts-expect-error :: the query may run against an extra DB
+  const fullDb: ShareDB.DB | null = context.db;
   callback();
 });
 backend.use('receive', (context, callback) => {
@@ -315,6 +343,10 @@ backend.on('submitRequestEnd', (error, request) => {
 
 const connection = backend.connect();
 const agent = connection.agent!;
+const queryEmitter = agent.subscribedQueries['1'];
+queryEmitter.db.queryPoll('examples', {}, {}, () => {});
+// @ts-expect-error :: a subscribable DB need not implement queryPollDoc
+queryEmitter.db.queryPollDoc('examples', 'counter', {}, {}, () => {});
 const netRequest = {}; // Passed through to 'connect' middleware, not used by sharedb itself
 const connectionWithReq = backend.connect(null, netRequest);
 const reboundConnection = backend.connect(backend.connect(), netRequest);

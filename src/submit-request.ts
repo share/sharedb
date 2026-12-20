@@ -4,26 +4,41 @@ import ShareDBError = require('./error');
 import types = require('./types');
 import protocol = require('./protocol');
 import util = require('./util');
+import type Agent = require('./agent');
+import type Backend = require('./backend');
+import type {AnyOp, CommittedOp} from './ot';
+import type {
+  BackendSubmitOptions,
+  CreateOp,
+  DeleteOp,
+  EditOp,
+  ReadonlyProjection,
+  Rejection,
+  Snapshot,
+  SnapshotMeta
+} from './sharedb';
 
 var ERROR_CODE = ShareDBError.CODES;
 
+type SubmitCallback = (err?: Rejection | null) => void;
+
 class SubmitRequest {
-  backend;
-  agent;
-  index;
-  projection;
-  collection;
-  id;
-  op;
-  options;
-  extra;
-  start;
+  backend: Backend;
+  agent: Agent;
+  index: string;
+  projection: ReadonlyProjection | undefined;
+  collection: string;
+  id: string;
+  op: CreateOp | DeleteOp | EditOp;
+  options: BackendSubmitOptions | null;
+  extra: {source?: any} | undefined;
+  start: number;
 
   /** Set as this request is sent through middleware */
-  action;
+  action: keyof Backend.middleware.ActionContextMap | null;
 
   /** For custom use in middleware */
-  custom;
+  custom: {[key: string]: any};
 
   /**
    * Whether or not to store a milestone snapshot. If left as null, the milestone
@@ -31,21 +46,28 @@ class SubmitRequest {
    * options. If overridden to a boolean value, then that value is used instead of
    * the interval logic.
    */
-  saveMilestoneSnapshot;
+  saveMilestoneSnapshot: boolean | null;
 
-  suppressPublish;
-  maxRetries;
-  retries;
+  suppressPublish: boolean | null;
+  maxRetries: number | null;
+  retries: number;
 
   /** return values */
-  snapshot;
+  snapshot: Snapshot | null;
 
-  ops;
-  channels;
-  _fixupOps;
-  _opBeforeFixups;
+  ops: CommittedOp[];
+  channels: string[] | null;
+  _fixupOps: Array<Pick<AnyOp, 'src' | 'seq' | 'v' | 'op'>>;
+  _opBeforeFixups: {data?: any; op?: any} | null;
 
-  constructor(backend, agent, index, id, op, options) {
+  constructor(
+    backend: Backend,
+    agent: Agent,
+    index: string,
+    id: string,
+    op: SubmitRequest['op'] & Pick<AnyOp, 'x'>,
+    options: BackendSubmitOptions | null
+  ) {
     this.backend = backend;
     this.agent = agent;
     // If a projection, rewrite the call into a call against the collection
@@ -78,7 +100,7 @@ class SubmitRequest {
     this._opBeforeFixups = null;
   }
 
-  $fixup(op) {
+  $fixup(op: any) {
     if (this.action !== this.backend.MIDDLEWARE_ACTIONS.apply) {
       throw new ShareDBError(
         ERROR_CODE.ERR_FIXUP_IS_ONLY_VALID_ON_APPLY,
@@ -86,15 +108,15 @@ class SubmitRequest {
       );
     }
 
-    if (this.op.del) {
+    if ((this.op as DeleteOp).del) {
       throw new ShareDBError(
         ERROR_CODE.ERR_CANNOT_FIXUP_DELETION,
         'fixup cannot be applied on deletion ops'
       );
     }
 
-    var typeId = this.op.create ? this.op.create.type : this.snapshot.type;
-    var type = types.map[typeId];
+    var typeId = (this.op as CreateOp).create ? (this.op as CreateOp).create.type : this.snapshot!.type;
+    var type = types.map[typeId!];
     if (typeof type.compose !== 'function') {
       throw new ShareDBError(
         ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_COMPOSE,
@@ -103,13 +125,15 @@ class SubmitRequest {
     }
 
     if (!this._opBeforeFixups) {
-      this._opBeforeFixups = this.op.create ?
-        {data: util.clone(this.op.create.data)} :
-        {op: util.clone(this.op.op)};
+      this._opBeforeFixups = (this.op as CreateOp).create ?
+        {data: util.clone((this.op as CreateOp).create.data)} :
+        {op: util.clone((this.op as EditOp).op)};
     }
 
-    if (this.op.create) this.op.create.data = type.apply(this.op.create.data, op);
-    else this.op.op = type.compose(this.op.op, op);
+    if (
+      (this.op as CreateOp).create
+    ) (this.op as CreateOp).create.data = type.apply((this.op as CreateOp).create.data, op);
+    else (this.op as EditOp).op = type.compose((this.op as EditOp).op, op);
 
     var fixupOp = {
       src: this.op.src,
@@ -121,7 +145,7 @@ class SubmitRequest {
     this._fixupOps.push(fixupOp);
   }
 
-  submit(callback) {
+  submit(callback: SubmitCallback) {
     var request = this;
     var backend = this.backend;
     var collection = this.collection;
@@ -133,7 +157,7 @@ class SubmitRequest {
 
     var snapshotOptions: any = {};
     snapshotOptions.agentCustom = request.agent.custom;
-    backend.db.getSnapshot(collection, id, fields, snapshotOptions, function(err, snapshot) {
+    backend.db.getSnapshot(collection, id, fields, snapshotOptions, function(err: Error | null, snapshot: Snapshot) {
       if (err) return callback(err);
 
       request.snapshot = snapshot;
@@ -146,7 +170,7 @@ class SubmitRequest {
       if (opError) return callback(opError);
 
       if (op.v == null) {
-        if (op.create && snapshot.type && op.src) {
+        if ((op as CreateOp).create && snapshot.type && op.src) {
           // If the document was already created by another op, we will return a
           // 'Document already exists' error in response and fail to submit this
           // op. However, this could also happen in the case that the op was
@@ -199,8 +223,8 @@ class SubmitRequest {
 
         var skipNoOp = backend.doNotCommitNoOps &&
           protocol.checkAtLeast(request.agent.protocol, '1.2') &&
-          request.op.op &&
-          request.op.op.length === 0;
+          (request.op as EditOp).op &&
+          (request.op as EditOp).op.length === 0;
 
         if (skipNoOp) {
           // The op is a no-op, either because it was submitted as such, or - more
@@ -220,10 +244,10 @@ class SubmitRequest {
     });
   }
 
-  apply(callback) {
+  apply(callback: SubmitCallback) {
     // If we're being projected, verify that the op is allowed
     var projection = this.projection;
-    if (projection && !projections.isOpAllowed(this.snapshot.type, projection.fields, this.op)) {
+    if (projection && !projections.isOpAllowed(this.snapshot!.type, projection.fields, this.op)) {
       return callback(this.projectionError());
     }
 
@@ -236,23 +260,23 @@ class SubmitRequest {
       if (err) return callback(err);
 
       // Apply the submitted op to the snapshot
-      err = ot.apply(request.snapshot, request.op);
+      err = ot.apply(request.snapshot!, request.op);
       if (err) return callback(err);
 
       request.commit(callback);
     });
   }
 
-  commit(callback) {
+  commit(callback: SubmitCallback) {
     var request = this;
     var backend = this.backend;
     backend.trigger(backend.MIDDLEWARE_ACTIONS.commit, this.agent, this, function(err) {
       if (err) return callback(err);
       if (request._fixupOps.length) request.op.m.fixup = request._fixupOps;
-      if (request.op.create) {
+      if ((request.op as CreateOp).create) {
         // When we create the snapshot, we store a pointer to the op that created
         // it. This allows us to return OP_ALREADY_SUBMITTED errors when appropriate.
-        request.snapshot.m._create = {
+        request.snapshot!.m!._create = {
           src: request.op.src,
           seq: request.op.seq,
           v: request.op.v
@@ -274,24 +298,24 @@ class SubmitRequest {
             return request.retry(callback);
           }
           if (!request.suppressPublish) {
-            var op = request.op;
+            var op: SubmitRequest['op'] & Pick<AnyOp, 'i'> = request.op;
             op.c = request.collection;
             op.d = request.id;
             op.m = undefined;
             // Needed for agent to detect if it can ignore sending the op back to
             // the client that submitted it in subscriptions
             if (request.collection !== request.index) op.i = request.index;
-            backend.pubsub.publish(request.channels, op);
+            backend.pubsub.publish(request.channels!, op);
           }
           if (request._shouldSaveMilestoneSnapshot(request.snapshot)) {
-            request.backend.milestoneDb.saveMilestoneSnapshot(request.collection, request.snapshot);
+            request.backend.milestoneDb.saveMilestoneSnapshot(request.collection, request.snapshot!);
           }
           callback();
         });
     });
   }
 
-  retry(callback) {
+  retry(callback: SubmitCallback) {
     this.retries++;
     if (this.maxRetries != null && this.retries > this.maxRetries) {
       return callback(this.maxRetriesError());
@@ -313,13 +337,13 @@ class SubmitRequest {
     this._fixupOps = [];
     delete this.op.m.fixup;
     if (!this._opBeforeFixups) return;
-    if (this.op.create) this.op.create.data = this._opBeforeFixups.data;
-    else this.op.op = this._opBeforeFixups.op;
+    if ((this.op as CreateOp).create) (this.op as CreateOp).create.data = this._opBeforeFixups.data;
+    else (this.op as EditOp).op = this._opBeforeFixups.op;
     this._opBeforeFixups = null;
   }
 
-  _transformOp(ops) {
-    var type = this.snapshot.type;
+  _transformOp(ops: CommittedOp[]) {
+    var type = this.snapshot!.type;
     for (var i = 0; i < ops.length; i++) {
       var op = ops[i];
 
@@ -347,33 +371,33 @@ class SubmitRequest {
     this.op.m = {
       ts: this.start
     };
-    if (this.op.create) {
+    if ((this.op as CreateOp).create) {
       // Consistently store the full URI of the type, not just its short name
-      this.op.create.type = ot.normalizeType(this.op.create.type);
+      (this.op as CreateOp).create.type = ot.normalizeType((this.op as CreateOp).create.type)!;
     }
   }
 
   _addSnapshotMeta() {
-    var meta = this.snapshot.m || (this.snapshot.m = {});
-    if (this.op.create) {
+    var meta = this.snapshot!.m || (this.snapshot!.m = {} as SnapshotMeta);
+    if ((this.op as CreateOp).create) {
       meta.ctime = this.start;
-    } else if (this.op.del) {
-      this.op.m.data = this.snapshot.data;
+    } else if ((this.op as DeleteOp).del) {
+      this.op.m.data = this.snapshot!.data;
     }
     meta.mtime = this.start;
   }
 
-  _shouldSaveMilestoneSnapshot(snapshot) {
+  _shouldSaveMilestoneSnapshot(snapshot: Snapshot | null) {
     // If the flag is null, it's not been overridden by the consumer, so apply the interval
     if (this.saveMilestoneSnapshot === null) {
-      return snapshot && snapshot.v % this.backend.milestoneDb.interval === 0;
+      return snapshot && snapshot.v % this.backend.milestoneDb.interval! === 0;
     }
 
     return this.saveMilestoneSnapshot;
   }
 
-  _fetchCreateOpVersion(callback) {
-    var create = this.snapshot.m._create;
+  _fetchCreateOpVersion(callback: (error: Error | null, version?: number | null) => void) {
+    var create = this.snapshot!.m!._create;
     if (create) {
       var version = (create.src === this.op.src && create.seq === this.op.seq) ? create.v : null;
       return callback(null, version);

@@ -143,7 +143,7 @@ This action has these additional `context` properties:
 
 `db` -- [DB]({{ site.baseurl }}{% link adapters/database.md %})
 
-> The database the query will be run against
+> The database the query will be run against. `null` until every `'query'` middleware has called `next()`: to run the query against one of the backend's [`extraDbs`]({{ site.baseurl }}{% link api/backend.md %}#options), set `options.db` to its name
 
 ## `'readSnapshots'`
 
@@ -209,6 +209,8 @@ This action has these additional `context` properties:
 > The snapshot
 
 `extra` -- Object
+> `undefined` if the op was submitted without one, such as through [`backend.submit()`]({{ site.baseurl }}{% link api/backend.md %}#submit)
+>
 > `extra.source` -- Object
 >> The submitted source when [`doc.submitSource`]({{ site.baseurl }}{% link api/doc.md %}#submitsource--boolean) is set to `true`
 

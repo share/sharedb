@@ -1,5 +1,6 @@
 import Backend = require('../lib/backend');
 import MemoryDB = require('../lib/db/memory');
+import BasicQueryableMemoryDB = require('./BasicQueryableMemoryDB');
 import {expect} from 'chai';
 import sinon = require('sinon');
 import logger = require('../lib/logger');
@@ -65,6 +66,111 @@ describe('Backend', function() {
               expect(error).to.include({code: 'ERR_DATABASE_ADAPTER_NOT_FOUND'});
               done();
             });
+          });
+        });
+      });
+
+      describe('that only implement some DB methods', function() {
+        var REQUIRED_TO_SUBSCRIBE = ['canPollDoc', 'skipPoll', 'queryPoll', 'getSnapshotBulk'];
+        var REQUIRED_TO_POLL_DOC = ['queryPollDoc', 'getSnapshot'];
+        var ALL_METHODS = REQUIRED_TO_SUBSCRIBE.concat(REQUIRED_TO_POLL_DOC);
+        var POLLABLE_BY_DOC = {};
+        var NOT_POLLABLE_BY_DOC = {sort: [['title', 1]]};
+
+        function allMethodsExcept(missing) {
+          return ALL_METHODS.filter(function(method) {
+            return method !== missing;
+          });
+        }
+
+        function connectWithExtraDb(methods, properties?) {
+          var db = new BasicQueryableMemoryDB(undefined);
+          var partial = Object.assign({}, properties);
+          ['query', 'close'].concat(methods).forEach(function(method) {
+            partial[method] = db[method].bind(db);
+          });
+          backend = new Backend({db: db, extraDbs: {partial: partial}});
+          return backend.connect();
+        }
+
+        function expectSubscribeUnsupported(connection, options, done) {
+          connection.createSubscribeQuery('books', {}, Object.assign({db: 'partial'}, options), function(error) {
+            expect(error).to.include({code: 'ERR_DATABASE_DOES_NOT_SUPPORT_SUBSCRIBE'});
+            done();
+          });
+        }
+
+        function expectInsertAfterCreate(connection, dbQuery, done) {
+          var query = connection.createSubscribeQuery('books', dbQuery, {db: 'partial'}, function(error) {
+            if (error) return done(error);
+            query.on('insert', function(docs) {
+              expect(docs).to.have.length(1);
+              expect(docs[0].data).to.eql({title: '1984'});
+              done();
+            });
+            connection.get('books', '1984').create({title: '1984'});
+          });
+          query.on('error', done);
+        }
+
+        it('fetches a query with only query() and close()', function(done) {
+          connectWithExtraDb([]).createFetchQuery('books', {}, {db: 'partial'}, function(error, results) {
+            if (error) return done(error);
+            expect(results).to.eql([]);
+            done();
+          });
+        });
+
+        it('errors when subscribing with only query() and close()', function(done) {
+          expectSubscribeUnsupported(connectWithExtraDb([]), null, done);
+        });
+
+        it('errors when resubscribing with only query() and close()', function(done) {
+          expectSubscribeUnsupported(connectWithExtraDb([]), {results: []}, done);
+        });
+
+        REQUIRED_TO_SUBSCRIBE.forEach(function(missing) {
+          it('errors when subscribing without ' + missing + '()', function(done) {
+            expectSubscribeUnsupported(connectWithExtraDb(allMethodsExcept(missing)), null, done);
+          });
+        });
+
+        it('errors when subscribing with disableSubscribe set', function(done) {
+          expectSubscribeUnsupported(connectWithExtraDb(ALL_METHODS, {disableSubscribe: true}), null, done);
+        });
+
+        it('subscribes without queryPollDoc() and getSnapshot() if canPollDoc() returns false', function(done) {
+          expectInsertAfterCreate(connectWithExtraDb(REQUIRED_TO_SUBSCRIBE), NOT_POLLABLE_BY_DOC, done);
+        });
+
+        REQUIRED_TO_POLL_DOC.forEach(function(missing) {
+          it('polls the whole query without ' + missing + '() if canPollDoc() returns true', function(done) {
+            expectInsertAfterCreate(connectWithExtraDb(allMethodsExcept(missing)), POLLABLE_BY_DOC, done);
+          });
+        });
+
+        REQUIRED_TO_POLL_DOC.forEach(function(missing) {
+          it('errors if queryPollDoc() is called on the emitter without ' + missing + '()', function(done) {
+            var connection = connectWithExtraDb(allMethodsExcept(missing));
+            backend.querySubscribe(connection.agent, 'books', {}, {db: 'partial'}, function(error, emitter) {
+              if (error) return done(error);
+              emitter.queryPollDoc('1984', function(error) {
+                expect(error).to.include({code: 'ERR_DATABASE_METHOD_NOT_IMPLEMENTED'});
+                done();
+              });
+            });
+          });
+        });
+
+        it('polls only the changed doc with every method if canPollDoc() returns true', function(done) {
+          var connection = connectWithExtraDb(ALL_METHODS);
+          var queryPoll = sinon.spy(backend.extraDbs.partial, 'queryPoll');
+          var queryPollDoc = sinon.spy(backend.extraDbs.partial, 'queryPollDoc');
+          expectInsertAfterCreate(connection, POLLABLE_BY_DOC, function(error) {
+            if (error) return done(error);
+            expect(queryPollDoc).to.have.been.calledOnce;
+            expect(queryPoll).not.to.have.been.called;
+            done();
           });
         });
       });
