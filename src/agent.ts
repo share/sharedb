@@ -96,6 +96,13 @@ class Agent<TCustom = any> {
   subscribedQueries: {[queryId: string]: QueryEmitter};
 
   /**
+   * The latest query subscribe request still in progress for each query, so
+   * that an unsubscribe received in the meantime can cancel it. Map from
+   * queryId -> request
+   */
+  _pendingQuerySubscribes: {[queryId: string]: object};
+
+  /**
    * Track which documents are subscribed to presence by the client. This is a
    * map of channel -> stream
    */
@@ -176,6 +183,7 @@ class Agent<TCustom = any> {
     this.subscribedDocs = Object.create(null);
 
     this.subscribedQueries = Object.create(null);
+    this._pendingQuerySubscribes = Object.create(null);
 
     this.subscribedPresences = Object.create(null);
     this.presenceSubscriptionSeq = Object.create(null);
@@ -673,14 +681,31 @@ class Agent<TCustom = any> {
     // Subscribe to a query. The client is sent the query results and its
     // notified whenever there's a change
     var agent = this;
+    var pendingSubscribes = this._pendingQuerySubscribes;
+    var pendingSubscribe = pendingSubscribes[queryId] = {};
+
+    function finishPending() {
+      var isLatest = pendingSubscribes[queryId] === pendingSubscribe;
+      if (isLatest) delete pendingSubscribes[queryId];
+      return isLatest;
+    }
+
     this.backend.querySubscribe(this, collection, query, options, function(err, emitter, results, extra) {
-      if (err) return callback(err);
+      if (err) {
+        finishPending();
+        return callback(err);
+      }
       agent._fetchKnownResults(collection, options, function(err, message) {
+        var wasCancelled = !finishPending();
         if (err) {
           emitter!.destroy();
           return callback(err);
         }
         if (agent.closed) return emitter!.destroy();
+        if (wasCancelled) {
+          emitter!.destroy();
+          return callback();
+        }
 
         agent._subscribeToQuery(emitter!, queryId, collection, query);
         if (results) return callback(null, {data: getResultsData(results), extra: extra});
@@ -729,6 +754,7 @@ class Agent<TCustom = any> {
   }
 
   _queryUnsubscribe(queryId: number, callback: ReplyCallback) {
+    delete this._pendingQuerySubscribes[queryId];
     var emitter = this.subscribedQueries[queryId];
     if (emitter) {
       emitter.destroy();
