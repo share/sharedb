@@ -560,6 +560,113 @@ describe('Agent', function() {
     });
   });
 
+  describe('query teardown', function() {
+    var connection;
+
+    beforeEach(function(done) {
+      connection = backend.connect();
+      connection.get('dogs', 'fido').create({name: 'Fido'}, done);
+    });
+
+    function onReply(action, callback) {
+      connection.on('receive', function(request) {
+        if (request.data.a === action) callback(request.data);
+      });
+    }
+
+    [
+      {description: 'running middleware', middleware: 'query', knownResults: undefined},
+      {description: 'fetching known results', middleware: 'op', knownResults: [['fido', 0]]}
+    ].forEach(function(test) {
+      it('does not subscribe a query that is unsubscribed while ' + test.description, function(done) {
+        backend.use(test.middleware, function(context, next) {
+          onReply(ACTIONS.queryUnsubscribe, function() {
+            next();
+          });
+          connection.send({a: ACTIONS.queryUnsubscribe, id: 1});
+        });
+        onReply(ACTIONS.querySubscribe, function(reply) {
+          expect(reply).not.to.have.property('error');
+          expect(connection.agent.subscribedQueries).to.be.empty;
+          expect(backend.pubsub.streamsCount).to.equal(0);
+          done();
+        });
+        connection.send({a: ACTIONS.querySubscribe, id: 1, c: 'dogs', q: {}, r: test.knownResults});
+      });
+    });
+
+    it('keeps a newer subscription with the same id if an unsubscribed one finishes later', function(done) {
+      var finishFirstSubscribe;
+      backend.use('query', function(context, next) {
+        if (finishFirstSubscribe) return next();
+        finishFirstSubscribe = next;
+        connection.send({a: ACTIONS.queryUnsubscribe, id: 1});
+        connection.send({a: ACTIONS.querySubscribe, id: 1, c: 'dogs', q: {}});
+      });
+      var newerEmitter;
+      onReply(ACTIONS.querySubscribe, function() {
+        if (!newerEmitter) {
+          newerEmitter = connection.agent.subscribedQueries[1];
+          return finishFirstSubscribe();
+        }
+        expect(connection.agent.subscribedQueries[1]).to.equal(newerEmitter);
+        expect(backend.pubsub.streamsCount).to.equal(1);
+        done();
+      });
+      connection.send({a: ACTIONS.querySubscribe, id: 1, c: 'dogs', q: {}});
+    });
+
+    it('stops tracking a subscribe request once it fails', function(done) {
+      backend.use('query', function(context, next) {
+        next(new Error('Forbidden'));
+      });
+      onReply(ACTIONS.querySubscribe, function(reply) {
+        expect(reply.error).to.have.property('message', 'Forbidden');
+        expect(connection.agent._pendingQuerySubscribes).to.be.empty;
+        done();
+      });
+      connection.send({a: ACTIONS.querySubscribe, id: 1, c: 'dogs', q: {}});
+    });
+
+    describe('while polling', function() {
+      var clock;
+      var finishPoll;
+
+      beforeEach(function(done) {
+        clock = util.useFakeTimers();
+        backend.db.pollInterval = 50;
+        sinon.stub(backend.db, 'queryPoll').callsFake(function(collection, query, options, callback) {
+          finishPoll = callback;
+        });
+        connection.createSubscribeQuery('dogs', {}, null, done);
+      });
+
+      function finishPollAndExpectNoMore() {
+        finishPoll(null, ['fido']);
+        clock.tick(1000);
+        expect(backend.db.queryPoll).to.have.been.calledOnce;
+      }
+
+      it('stops polling a query that is unsubscribed', function(done) {
+        onReply(ACTIONS.queryUnsubscribe, function() {
+          finishPollAndExpectNoMore();
+          done();
+        });
+        clock.tick(50);
+        connection.send({a: ACTIONS.queryUnsubscribe, id: 1});
+      });
+
+      it('stops polling when the connection closes', function(done) {
+        connection.agent.stream.once('end', function() {
+          finishPollAndExpectNoMore();
+          done();
+        });
+        clock.tick(50);
+        connection.close();
+      });
+    });
+  });
+
   describe('query subscribe with known results', function() {
     var connection;
 
@@ -656,6 +763,21 @@ describe('Agent', function() {
         expect(connection.agent.subscribedQueries).to.be.empty;
         expect(backend.pubsub.streamsCount).to.equal(0);
         clock.tick(1000);
+        expect(backend.db.queryPoll).to.have.been.calledOnce;
+        done();
+      });
+    });
+
+    it('does not run a poll queued while re-polling the query if the re-poll fails', function(done) {
+      sinon.stub(backend.db, 'queryPoll').onFirstCall().callsFake(function(collection, query, options, callback: any) {
+        backend.connect().get('dogs', 'spot').create({name: 'Spot'}, function(error) {
+          if (error) return done(error);
+          expect(connection.agent.subscribedQueries[1]._pendingPoll).to.have.length(1);
+          callback(new Error('Forbidden'));
+        });
+      });
+      resubscribe([['fido', 0]], function(reply) {
+        expect(reply.error).to.have.property('message', 'Forbidden');
         expect(backend.db.queryPoll).to.have.been.calledOnce;
         done();
       });

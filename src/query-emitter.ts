@@ -36,6 +36,7 @@ class QueryEmitter {
   _pendingPoll: Array<PollCallback | undefined> | null;
   _pollDebounceId: ReturnType<typeof setTimeout> | null;
   _pollIntervalId: ReturnType<typeof setTimeout> | null;
+  _destroyed: boolean;
   _defaultCallback: PollCallback | undefined;
 
   constructor(
@@ -72,6 +73,7 @@ class QueryEmitter {
     this._pendingPoll = null;
     this._pollDebounceId = null;
     this._pollIntervalId = null;
+    this._destroyed = false;
   }
 
   /** Start processing events from the stream */
@@ -98,6 +100,7 @@ class QueryEmitter {
   }
 
   destroy() {
+    this._destroyed = true;
     clearTimeout(this._pollDebounceId!);
     clearTimeout(this._pollIntervalId!);
 
@@ -178,6 +181,9 @@ class QueryEmitter {
   }
 
   _flushPoll() {
+    // A poll that was in progress when we were destroyed still ends up here
+    if (this._destroyed) return;
+
     // Don't send another polling query at the same time or within the debounce
     // timeout. This function will be called again once the poll that is
     // currently in progress or the pollDebounce timeout completes
