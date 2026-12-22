@@ -873,6 +873,34 @@ function commonTests(options) {
     });
   });
 
+  it('removes a doc that stops matching while its insert is still being read', function(done) {
+    var connection = this.backend.connect();
+    var connection2 = this.backend.connect();
+    this.backend.use('readSnapshots', function(context, next) {
+      setTimeout(next, 20);
+    });
+
+    var events: any[] = [];
+    var dbQuery = getQuery({query: {age: 3}});
+    var query = connection.createSubscribeQuery('dogs', dbQuery, null, function(err) {
+      if (err) return done(err);
+      var doc = connection2.get('dogs', 'fido').on('error', done);
+      doc.create({age: 3});
+      doc.preventCompose = true;
+      doc.submitOp({p: ['age'], na: 2});
+    });
+    query.on('error', done);
+    query.on('insert', function(docs, index) {
+      events.push(['insert', util.pluck(docs, 'id'), index]);
+    });
+    query.on('remove', function(docs, index) {
+      events.push(['remove', util.pluck(docs, 'id'), index]);
+      expect(events).eql([['insert', ['fido'], 0], ['remove', ['fido'], 0]]);
+      expect(query.results).eql([]);
+      done();
+    });
+  });
+
   it('changing a filtered property removes from a subscribed query', function(done) {
     var connection = this.backend.connect();
     async.parallel([

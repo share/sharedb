@@ -37,6 +37,7 @@ class QueryEmitter {
   _pollDebounceId: ReturnType<typeof setTimeout> | null;
   _pollIntervalId: ReturnType<typeof setTimeout> | null;
   _defaultCallback: PollCallback | undefined;
+  _pendingDiffs: Array<{send: (() => void) | null}>;
 
   constructor(
     request: Backend.middleware.QueryContext & {db: Backend.SubscribableDB},
@@ -72,6 +73,7 @@ class QueryEmitter {
     this._pendingPoll = null;
     this._pollDebounceId = null;
     this._pollIntervalId = null;
+    this._pendingDiffs = [];
   }
 
   /** Start processing events from the stream */
@@ -106,6 +108,25 @@ class QueryEmitter {
     while (stream = this.streams.pop()) {
       stream.destroy();
     }
+  }
+
+  /**
+   * Reserve the next place in the order that diffs are sent. This must be called
+   * synchronously with updating `ids`, because each diff's indexes only make
+   * sense once the client has applied every earlier diff. The returned function
+   * must always be called, even on error, or later diffs will never be sent.
+   */
+  _reserveDiff() {
+    var emitter = this;
+    var pendingDiff: {send: (() => void) | null} = {send: null};
+    this._pendingDiffs.push(pendingDiff);
+
+    return function(send: () => void) {
+      pendingDiff.send = send;
+      while (emitter._pendingDiffs.length && emitter._pendingDiffs[0].send) {
+        emitter._pendingDiffs.shift()!.send!();
+      }
+    };
   }
 
   _emitTiming(action: string, start: number) {
@@ -249,13 +270,17 @@ class QueryEmitter {
       var idsDiff = arraydiff(emitter.ids, ids);
       if (idsDiff.length) {
         emitter.ids = ids;
+        var sendDiff = emitter._reserveDiff();
+        var finishPoll = function(err?: Rejection | null) {
+          emitter._finishPoll(err, callback, pending);
+        };
         var inserted = getInserted(idsDiff);
         if (inserted.length) {
           var snapshotOptions: any = {};
           snapshotOptions.agentCustom = emitter.agent.custom;
 
           var _getSnapshotBulkCb = function(err: Error | null, snapshotMap: {[id: string]: Snapshot}) {
-            if (err) return emitter._finishPoll(err, callback, pending);
+            if (err) return sendDiff(finishPoll.bind(null, err));
             var snapshots = emitter.backend._getSnapshotsFromMap(inserted, snapshotMap);
             var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;
             emitter.backend._sanitizeSnapshots(
@@ -265,17 +290,21 @@ class QueryEmitter {
               snapshots,
               snapshotType,
               function(err) {
-                if (err) return emitter._finishPoll(err, callback, pending);
+                if (err) return sendDiff(finishPoll.bind(null, err));
                 emitter._emitTiming('queryEmitter.pollGetSnapshotBulk', start);
                 var diff = mapDiff(idsDiff, snapshotMap);
-                emitter.onDiff(diff);
-                emitter._finishPoll(err, callback, pending);
+                sendDiff(function() {
+                  emitter.onDiff(diff);
+                  finishPoll();
+                });
               });
           };
           emitter.db.getSnapshotBulk(emitter.collection, inserted, emitter.fields, snapshotOptions, _getSnapshotBulkCb);
         } else {
-          emitter.onDiff(idsDiff as Array<QueryDiff<never>>);
-          emitter._finishPoll(err, callback, pending);
+          sendDiff(function() {
+            emitter.onDiff(idsDiff as Array<QueryDiff<never>>);
+            finishPoll();
+          });
         }
       } else {
         emitter._finishPoll(err, callback, pending);
@@ -320,6 +349,7 @@ class QueryEmitter {
         // Add doc to the collection. Order isn't important, so we'll just whack
         // it at the end
         var index = emitter.ids.push(id) - 1;
+        var sendInsert = emitter._reserveDiff();
 
         var snapshotOptions: any = {};
         snapshotOptions.agentCustom = emitter.agent.custom;
@@ -327,7 +357,7 @@ class QueryEmitter {
         // We can get the result to send to the client async, since there is a
         // delay in sending to the client anyway
         db.getSnapshot(emitter.collection, id, emitter.fields, snapshotOptions, function(err, snapshot) {
-          if (err) return callback(err);
+          if (err) return sendInsert(callback.bind(null, err));
           var snapshots = [snapshot];
           var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;
           emitter.backend._sanitizeSnapshots(
@@ -337,10 +367,12 @@ class QueryEmitter {
             snapshots,
             snapshotType,
             function(err) {
-              if (err) return callback(err);
-              emitter.onDiff([new arraydiff.InsertDiff(index, snapshots)]);
-              emitter._emitTiming('queryEmitter.pollDocGetSnapshot', start);
-              callback();
+              if (err) return sendInsert(callback.bind(null, err));
+              sendInsert(function() {
+                emitter.onDiff([new arraydiff.InsertDiff(index, snapshots)]);
+                emitter._emitTiming('queryEmitter.pollDocGetSnapshot', start);
+                callback();
+              });
             });
         });
         return;
@@ -348,8 +380,10 @@ class QueryEmitter {
 
       if (i !== -1 && !matches) {
         emitter.ids.splice(i, 1);
-        emitter.onDiff([new arraydiff.RemoveDiff(i, 1)]);
-        return callback();
+        return emitter._reserveDiff()(function() {
+          emitter.onDiff([new arraydiff.RemoveDiff(i, 1)]);
+          callback();
+        });
       }
 
       callback();
