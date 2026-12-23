@@ -36,6 +36,8 @@ Subscribe to presence updates from other clients.
 presence.subscribe([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .warn }
 Presence can be submitted without subscribing, but remote clients will not be able to re-request presence from an unsubscribed client.
 
@@ -59,6 +61,8 @@ Unsubscribe from presence updates from remote clients. If the channel was subscr
 ```javascript
 presence.unsubscribe([callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .d-inline-block }
 
@@ -108,6 +112,8 @@ Also deletes this `Presence` instance for garbage-collection.
 ```javascript
 presence.destroy([callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .d-inline-block }
 

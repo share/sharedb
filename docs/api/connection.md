@@ -125,6 +125,8 @@ Fetch a read-only snapshot of a document at the requested version.
 connection.fetchSnapshot(collection, id [, version [, callback]])
 ```
 
+Returns a promise for the snapshot if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `collection` -- string
 
 > The name of the collection
@@ -159,6 +161,8 @@ Fetch a read-only snapshot of a document at the requested version.
 ```js
 connection.fetchSnapshot(collection, id [, timestamp [, callback]])
 ```
+
+Returns a promise for the snapshot if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 `collection` -- string
 

@@ -193,7 +193,11 @@ class Backend {
     };
   }
 
-  close(callback?: ShareDB.BasicCallback): void {
+  close(callback: ShareDB.BasicCallback): void;
+  close(): ShareDB.PromiseIfEnabled;
+  close(callback?: ShareDB.BasicCallback): ShareDB.PromiseIfEnabled | void;
+  close(callback?: ShareDB.BasicCallback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.close(callback));
     var wait = 4;
     var backend = this;
     function finish(err?: Error | null) {
@@ -325,19 +329,40 @@ class Backend {
    * it doesn't, it defaults to the current version).
    */
   submit(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    id: string,
+    op: ShareDB.CreateOp | ShareDB.DeleteOp | ShareDB.EditOp,
+    options?: ShareDB.BackendSubmitOptions | null
+  ): Promise<any[]>;
+  submit(
     agent: Agent,
     index: string,
     id: string,
     op: ShareDB.CreateOp | ShareDB.DeleteOp | ShareDB.EditOp,
     options: ShareDB.BackendSubmitOptions | null,
-    originalCallback: (error: ShareDB.Rejection | null | undefined, ops: any[], request: SubmitRequest) => void
-  ): void {
+    callback: (error: ShareDB.Rejection | null | undefined, ops: any[], request: SubmitRequest) => void
+  ): void;
+  submit(
+    agent: Agent,
+    index: string,
+    id: string,
+    op: ShareDB.CreateOp | ShareDB.DeleteOp | ShareDB.EditOp,
+    options: ShareDB.BackendSubmitOptions | null = null,
+    originalCallback?: (error: ShareDB.Rejection | null | undefined, ops: any[], request: SubmitRequest) => void
+  ) {
+    if (util.shouldReturnPromise(originalCallback)) {
+      return util.toPromise<any[]>((callback) => {
+        this.submit(agent, index, id, op, options, callback);
+      });
+    }
     var backend = this;
     var request = new SubmitRequest(this, agent, index, id, op, options);
 
     var callback = function(error?: ShareDB.Rejection | null, ops?: CommittedOp[]) {
       backend.emit('submitRequestEnd', error, request);
-      originalCallback(error, ops!, request);
+      originalCallback!(error, ops!, request);
     };
 
     var err = ot.checkOp(op);
@@ -505,6 +530,15 @@ class Backend {
    * not defined (null or undefined) then it returns all ops.
    */
   getOps(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    id: string,
+    from: number | null,
+    to: number | null,
+    options?: Backend.GetOpsOptions | null
+  ): Promise<any[]>;
+  getOps(
     agent: Agent,
     index: string,
     id: string,
@@ -527,12 +561,17 @@ class Backend {
     id: string,
     from: number | null,
     to: number | null,
-    options: Backend.GetOpsOptions | null | ImplementationCallback,
+    options?: Backend.GetOpsOptions | null | ImplementationCallback,
     callback?: ImplementationCallback
   ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<any[]>((callback) => {
+        this.getOps(agent, index, id, from, to, options as Backend.GetOpsOptions | null, callback);
+      });
     }
     var start = Date.now();
     var projection = this.projections[index];
@@ -555,6 +594,14 @@ class Backend {
   }
 
   getOpsBulk(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    fromMap: Record<string, number | null>,
+    toMap: Record<string, number | null> | null,
+    options?: Backend.GetOpsOptions | null
+  ): Promise<Record<string, any[]>>;
+  getOpsBulk(
     agent: Agent,
     index: string,
     fromMap: Record<string, number | null>,
@@ -574,12 +621,17 @@ class Backend {
     index: string,
     fromMap: Record<string, number | null>,
     toMap: Record<string, number | null> | null,
-    options: Backend.GetOpsOptions | null | ImplementationCallback,
+    options?: Backend.GetOpsOptions | null | ImplementationCallback,
     callback?: ImplementationCallback
   ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<Record<string, any[]>>((callback) => {
+        this.getOpsBulk(agent, index, fromMap, toMap, options as Backend.GetOpsOptions | null, callback);
+      });
     }
     var start = Date.now();
     var projection = this.projections[index];
@@ -601,6 +653,13 @@ class Backend {
   }
 
   fetch<T = unknown>(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    id: string,
+    options?: ShareDB.BackendFetchOptions | null
+  ): Promise<ShareDB.Snapshot<T>>;
+  fetch<T = unknown>(
     agent: Agent,
     index: string,
     id: string,
@@ -617,12 +676,17 @@ class Backend {
     agent: Agent,
     index: string,
     id: string,
-    options: ShareDB.BackendFetchOptions | null | ImplementationCallback,
+    options?: ShareDB.BackendFetchOptions | null | ImplementationCallback,
     callback?: ImplementationCallback
   ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<ShareDB.Snapshot>((callback) => {
+        this.fetch(agent, index, id, options as ShareDB.BackendFetchOptions | null, callback);
+      });
     }
     var start = Date.now();
     var projection = this.projections[index];
@@ -660,6 +724,13 @@ class Backend {
    * @typedef {{ [id: string]: Snapshot | { error: Error | string } }} SnapshotMap
    */
 
+  fetchBulk(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    ids: string[],
+    options?: ShareDB.BackendFetchOptions | null
+  ): Promise<SnapshotMap>;
   fetchBulk(agent: Agent, index: string, ids: string[], callback: ResultCallback<SnapshotMap>): void;
   fetchBulk(
     agent: Agent,
@@ -679,12 +750,17 @@ class Backend {
     agent: Agent,
     index: string,
     ids: string[],
-    options: ShareDB.BackendFetchOptions | null | ResultCallback<SnapshotMap>,
+    options?: ShareDB.BackendFetchOptions | null | ResultCallback<SnapshotMap>,
     callback?: ResultCallback<SnapshotMap>
   ) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<SnapshotMap>((callback) => {
+        this.fetchBulk(agent, index, ids, options as ShareDB.BackendFetchOptions | null, callback);
+      });
     }
     var start = Date.now();
     var projection = this.projections[index];
@@ -897,15 +973,30 @@ class Backend {
     });
   }
 
-  queryFetch(agent: Agent, index: string, query: any, options: QueryOptions, callback: QueryCallback) {
+  queryFetch(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    query: any,
+    options?: QueryOptions
+  ): Promise<{snapshots: ShareDB.Snapshot[]; extra: any}>;
+  queryFetch(agent: Agent, index: string, query: any, options: QueryOptions, callback: QueryCallback): void;
+  queryFetch(agent: Agent, index: string, query: any, options: QueryOptions = {}, callback?: QueryCallback) {
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<{snapshots: ShareDB.Snapshot[]; extra: any}>((callback) => {
+        this.queryFetch(agent, index, query, options, function(err, snapshots, extra) {
+          callback(err, {snapshots: snapshots, extra: extra});
+        });
+      });
+    }
     var start = Date.now();
     var backend = this;
     backend._triggerQuery(agent, index, query, options, function(err, request) {
-      if (err) return callback(err);
+      if (err) return callback!(err);
       backend._query(agent, request!, function(err, snapshots, extra) {
-        if (err) return callback(err);
+        if (err) return callback!(err);
         backend.emit('timing', 'queryFetch', Date.now() - start, request);
-        callback(null, snapshots, extra);
+        callback!(null, snapshots, extra);
       });
     });
   }
@@ -1063,12 +1154,31 @@ class Backend {
   }
 
   fetchSnapshot(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    id: string,
+    version?: number | null
+  ): Promise<ShareDB.Snapshot>;
+  fetchSnapshot(
     agent: Agent,
     index: string,
     id: string,
     version: number | null,
     callback: ResultCallback<ShareDB.Snapshot>
+  ): void;
+  fetchSnapshot(
+    agent: Agent,
+    index: string,
+    id: string,
+    version: number | null = null,
+    callback?: ResultCallback<ShareDB.Snapshot>
   ) {
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<ShareDB.Snapshot>((callback) => {
+        this.fetchSnapshot(agent, index, id, version, callback);
+      });
+    }
     var start = Date.now();
     var backend = this;
     var projection = this.projections[index];
@@ -1082,13 +1192,13 @@ class Backend {
     };
 
     this._fetchSnapshot(collection, id, version, function(error, snapshot) {
-      if (error) return callback(error);
+      if (error) return callback!(error);
       var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byVersion;
       backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
-        if (error) return callback(error);
+        if (error) return callback!(error);
         backend.emit('timing', 'fetchSnapshot', Date.now() - start, request);
-        callback(null, snapshot);
+        callback!(null, snapshot);
       });
     });
   }
@@ -1135,12 +1245,31 @@ class Backend {
   }
 
   fetchSnapshotByTimestamp(
+    this: ShareDB.RequiresPromises<Backend>,
+    agent: Agent,
+    index: string,
+    id: string,
+    timestamp?: number | null
+  ): Promise<ShareDB.Snapshot>;
+  fetchSnapshotByTimestamp(
     agent: Agent,
     index: string,
     id: string,
     timestamp: number | null,
     callback: ResultCallback<ShareDB.Snapshot>
+  ): void;
+  fetchSnapshotByTimestamp(
+    agent: Agent,
+    index: string,
+    id: string,
+    timestamp: number | null = null,
+    callback?: ResultCallback<ShareDB.Snapshot>
   ) {
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<ShareDB.Snapshot>((callback) => {
+        this.fetchSnapshotByTimestamp(agent, index, id, timestamp, callback);
+      });
+    }
     var start = Date.now();
     var backend = this;
     var projection = this.projections[index];
@@ -1154,13 +1283,13 @@ class Backend {
     };
 
     this._fetchSnapshotByTimestamp(collection, id, timestamp, function(error, snapshot) {
-      if (error) return callback(error);
+      if (error) return callback!(error);
       var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byTimestamp;
       backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
-        if (error) return callback(error);
+        if (error) return callback!(error);
         backend.emit('timing', 'fetchSnapshot', Date.now() - start, request);
-        callback(null, snapshot);
+        callback!(null, snapshot);
       });
     });
   }

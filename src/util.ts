@@ -119,6 +119,25 @@ export function callbackOrEmit<E>(
   if (error) emitter.emit('error', error);
 }
 
+var promisesEnabled = false;
+
+export function setPromisesEnabled(enabled: boolean): void {
+  promisesEnabled = enabled;
+}
+
+export function shouldReturnPromise(callback: unknown): boolean {
+  return promisesEnabled && !callback;
+}
+
+export function toPromise<R = void>(run: (callback: (error?: any, result?: any) => void) => void): Promise<R> {
+  return new Promise(function(resolve, reject) {
+    run(function(error, result) {
+      if (error) return reject(error);
+      resolve(result);
+    });
+  });
+}
+
 export function truthy(arg: unknown): boolean {
   return !!arg;
 }

@@ -75,6 +75,8 @@ Populate [`data`](#data--object) with a snapshot of the document from the server
 doc.fetch([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function
@@ -98,6 +100,8 @@ Will also listen for changes to the doc on the server, and fire [`op`](#op) even
 doc.subscribe([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function
@@ -118,6 +122,8 @@ Stop listening for document updates. The document data at the time of unsubscrib
 ```js
 doc.unsubscribe([callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .d-inline-block }
 
@@ -147,6 +153,8 @@ Ingest [snapshot]({{ site.baseurl }}{% link api/snapshot.md %}) data.
 ```js
 doc.ingestSnapshot(snapshot [, callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .warn }
 This method is generally called internally as a result of [`fetch()`](#fetch) or [`subscribe()`](#subscribe), and not directly from consumer code. Consumers *may* want to use this method to ingest data that was transferred to the client externally to the client's ShareDB connection.
@@ -180,6 +188,8 @@ Unsubscribe and stop firing events. Also removes the document reference from its
 doc.destroy([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function
@@ -200,6 +210,8 @@ Create the document locally and send the create operation to the server.
 ```js
 doc.create([data [, type [, options [, callback]]]])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .d-inline-block }
 
@@ -252,6 +264,8 @@ Apply an operation to the document locally and send the operation to the server.
 doc.submitOp(op [, options [, callback]])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `op` -- Object
 
 > The op to submit. The structure of `op` depends on the document's [type]({{ site.baseurl }}{% link types/index.md %})
@@ -291,6 +305,8 @@ Delete the document locally and send a delete operation to the server.
 ```js
 doc.del([options [, callback]])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .info }
 <!-- TODO: Add more detail on tombstones, how to "truly" delete docs, etc. -->
@@ -332,8 +348,10 @@ Invoke a callback after:
 - all pending [`fetch()`](#fetch), [`subscribe()`](#subscribe), and [`unsubscribe()](#unsubscribe) requests have been resolved
 
 ```js
-doc.whenNothingPending(callback)
+doc.whenNothingPending([callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .warn }
 `whenNothingPending()` does **not** wait for pending `model.query()` calls.
@@ -484,7 +502,7 @@ doc.on('del', function(data, source) { ... })
 
 ### `'error'`
 
-An error occurred. This event will usually be emitted because of an asynchronous function that was invoked without a callback.
+An error occurred. This event will usually be emitted because of an asynchronous function that was invoked without a callback. If [promises]({{ site.baseurl }}{% link promises.md %}) are enabled, such a function rejects its promise instead.
 
 ```js
 doc.on('error', function(error) { ... })

@@ -235,6 +235,8 @@ Disconnects ShareDB and all of its underlying services (database, Pub/Sub, etc.)
 backend.close([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function
@@ -304,6 +306,8 @@ Submits an operation to the `Backend`
 backend.submit(agent, index, id, op [, options [, callback]])
 ```
 
+Returns a promise for `ops` if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 
 > An [`Agent`]({{ site.baseurl }}{% link api/agent.md %}) instance to pass to the middleware
@@ -351,6 +355,8 @@ Fetches the ops for a document between the requested version numbers, where the 
 ```js
 backend.getOps(agent, index, id, from, to [, options [, callback]])
 ```
+
+Returns a promise for the ops if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 
@@ -411,6 +417,8 @@ Fetches the ops for multiple documents in a collection between the requested ver
 ```js
 backend.getOpsBulk(agent, index, fromMap, toMap [, options [, callback]])
 ```
+
+Returns a promise for the map of ops if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 
@@ -483,6 +491,8 @@ Fetch the current snapshot of a document
 backend.fetch(agent, index, id, [, options [, callback]])
 ```
 
+Returns a promise for the snapshot if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 
 > An [`Agent`]({{ site.baseurl }}{% link api/agent.md %}) instance to pass to the middleware
@@ -534,6 +544,8 @@ Fetch multiple document snapshots from a collection
 backend.fetchBulk(agent, index, ids, [, options [, callback]])
 ```
 
+Returns a promise for the map of snapshots if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 
 > An [`Agent`]({{ site.baseurl }}{% link api/agent.md %}) instance to pass to the middleware
@@ -584,6 +596,8 @@ Fetch snapshots that match the provided query. In most cases, querying the backi
 ```js
 backend.queryFetch(agent, index, query, [, options [, callback]])
 ```
+
+Returns a promise for `{snapshots, extra}` if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 `agent` -- [Agent]({{ site.baseurl }}{% link api/agent.md %})
 

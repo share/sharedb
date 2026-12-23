@@ -36,11 +36,11 @@ class LocalDocPresence extends LocalPresence {
     this._opHandler = this._transformAgainstOp.bind(this);
     this._createOrDelHandler = this._handleCreateOrDel.bind(this);
     this._loadHandler = this._handleLoad.bind(this);
-    this._destroyHandler = this.destroy.bind(this);
+    this._destroyHandler = this._destroy.bind(this, undefined);
     this._registerWithDoc();
   }
 
-  submit(value: any, callback?: Callback) {
+  _submit(value: any, callback: Callback | undefined) {
     if (!this._doc.type) {
       // If the Doc hasn't been created, we already assume all presence to
       // be null. Let's early return, instead of error since this is a harmless
@@ -66,17 +66,17 @@ class LocalDocPresence extends LocalPresence {
     // Record the current data state version to check if we need to transform
     // the presence later
     this._docDataVersionByPresenceVersion[this.presenceVersion] = this._doc._dataStateVersion;
-    LocalPresence.prototype.submit.call(this, value, callback);
+    LocalPresence.prototype._submit.call(this, value, callback);
   }
 
-  destroy(callback?: Callback) {
+  _destroy(callback: Callback | undefined) {
     this._emitter.removeEventListener(this._doc, 'op', this._opHandler);
     this._emitter.removeEventListener(this._doc, 'create', this._createOrDelHandler);
     this._emitter.removeEventListener(this._doc, 'del', this._createOrDelHandler);
     this._emitter.removeEventListener(this._doc, 'load', this._loadHandler);
     this._emitter.removeEventListener(this._doc, 'destroy', this._destroyHandler);
 
-    LocalPresence.prototype.destroy.call(this, callback);
+    LocalPresence.prototype._destroy.call(this, callback);
   }
 
   _sendPending() {

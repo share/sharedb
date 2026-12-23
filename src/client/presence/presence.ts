@@ -8,7 +8,7 @@ import {ACTIONS} from '../../message-actions';
 import type ShareDBError = require('../../error');
 import type Connection = require('../connection');
 import type {RemotePresenceRequest} from '../../message-actions';
-import type {Callback, PresenceEventMap, PresenceMessage, TypedEmitter} from '../../sharedb';
+import type {Callback, PresenceEventMap, PresenceMessage, PromiseIfEnabled, TypedEmitter} from '../../sharedb';
 
 export = Presence;
 
@@ -43,11 +43,19 @@ class Presence<T = any> {
     this._wantsDestroy = false;
   }
 
-  subscribe(callback?: Callback): void {
+  subscribe(callback: Callback): void;
+  subscribe(): PromiseIfEnabled;
+  subscribe(callback?: Callback): PromiseIfEnabled | void;
+  subscribe(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.subscribe(callback));
     this._sendSubscriptionAction(true, callback);
   }
 
-  unsubscribe(callback?: Callback): void {
+  unsubscribe(callback: Callback): void;
+  unsubscribe(): PromiseIfEnabled;
+  unsubscribe(callback?: Callback): PromiseIfEnabled | void;
+  unsubscribe(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.unsubscribe(callback));
     this._sendSubscriptionAction(false, callback);
   }
 
@@ -61,7 +69,11 @@ class Presence<T = any> {
     return localPresence;
   }
 
-  destroy(callback?: Callback): void {
+  destroy(callback: Callback): void;
+  destroy(): PromiseIfEnabled;
+  destroy(callback?: Callback): PromiseIfEnabled | void;
+  destroy(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.destroy(callback));
     this._wantsDestroy = true;
     var presence = this;
     // Store these at the time of destruction: any LocalPresence on this
@@ -161,7 +173,7 @@ class Presence<T = any> {
     if (error) return this.emit('error', error);
     for (var id in this.localPresences) {
       var localPresence = this.localPresences[id];
-      if (localPresence.value !== null) localPresence.send();
+      if (localPresence.value !== null) localPresence._send(undefined);
     }
   }
 

@@ -34,6 +34,7 @@ import type {
   ConnectionState,
   ErrorObject,
   PresenceMessage,
+  RequiresPromises,
   Snapshot,
   Socket,
   TypedEmitter
@@ -670,28 +671,31 @@ class Connection {
     return !!this._firstDoc(hasWritePending);
   }
 
-  whenNothingPending(callback: () => void): void {
+  whenNothingPending(this: RequiresPromises<Connection>): Promise<void>;
+  whenNothingPending(callback: () => void): void;
+  whenNothingPending(callback?: () => void) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.whenNothingPending(callback));
     var doc = this._firstDoc(hasPending);
     if (doc) {
       // If a document is found with a pending operation, wait for it to emit
       // that nothing is pending anymore, and then recheck all documents again.
       // We have to recheck all documents, just in case another mutation has
       // been made in the meantime as a result of an event callback
-      doc.once('nothing pending', this._nothingPendingRetry(callback));
+      doc.once('nothing pending', this._nothingPendingRetry(callback!));
       return;
     }
     var query = this._firstQuery(hasPending);
     if (query) {
-      query.once('ready', this._nothingPendingRetry(callback));
+      query.once('ready', this._nothingPendingRetry(callback!));
       return;
     }
     var snapshotRequest = this._firstSnapshotRequest();
     if (snapshotRequest) {
-      snapshotRequest.once('ready', this._nothingPendingRetry(callback));
+      snapshotRequest.once('ready', this._nothingPendingRetry(callback!));
       return;
     }
     // Call back when no pending operations
-    util.nextTick(callback);
+    util.nextTick(callback!);
   }
 
   _nothingPendingRetry(callback: () => void) {
@@ -747,6 +751,12 @@ class Connection {
    *
    */
   fetchSnapshot(
+    this: RequiresPromises<Connection>,
+    collection: string,
+    id: string,
+    version?: number | null
+  ): Promise<Snapshot>;
+  fetchSnapshot(
     collection: string,
     id: string,
     callback: (error: ShareDBError | null, snapshot: Snapshot) => void
@@ -760,16 +770,21 @@ class Connection {
   fetchSnapshot(
     collection: string,
     id: string,
-    version: number | null | SnapshotRequest['callback'],
+    version?: number | null | SnapshotRequest['callback'],
     callback?: SnapshotRequest['callback']
   ) {
     if (typeof version === 'function') {
       callback = version;
       version = null;
     }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<Snapshot>((callback) => {
+        this.fetchSnapshot(collection, id, (version as number | null | undefined) ?? null, callback);
+      });
+    }
 
     var requestId = this.nextSnapshotRequestId++;
-    var snapshotRequest = new SnapshotVersionRequest(this, requestId, collection, id, version, callback);
+    var snapshotRequest = new SnapshotVersionRequest(this, requestId, collection, id, version!, callback);
     this._snapshotRequests[snapshotRequest.requestId] = snapshotRequest;
     snapshotRequest.send();
   }
@@ -791,6 +806,12 @@ class Connection {
    *
    */
   fetchSnapshotByTimestamp(
+    this: RequiresPromises<Connection>,
+    collection: string,
+    id: string,
+    timestamp?: number | null
+  ): Promise<Snapshot>;
+  fetchSnapshotByTimestamp(
     collection: string,
     id: string,
     callback: (error: ShareDBError | null, snapshot: Snapshot) => void
@@ -804,16 +825,21 @@ class Connection {
   fetchSnapshotByTimestamp(
     collection: string,
     id: string,
-    timestamp: number | null | SnapshotRequest['callback'],
+    timestamp?: number | null | SnapshotRequest['callback'],
     callback?: SnapshotRequest['callback']
   ) {
     if (typeof timestamp === 'function') {
       callback = timestamp;
       timestamp = null;
     }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise<Snapshot>((callback) => {
+        this.fetchSnapshotByTimestamp(collection, id, (timestamp as number | null | undefined) ?? null, callback);
+      });
+    }
 
     var requestId = this.nextSnapshotRequestId++;
-    var snapshotRequest = new SnapshotTimestampRequest(this, requestId, collection, id, timestamp, callback);
+    var snapshotRequest = new SnapshotTimestampRequest(this, requestId, collection, id, timestamp!, callback);
     this._snapshotRequests[snapshotRequest.requestId] = snapshotRequest;
     snapshotRequest.send();
   }

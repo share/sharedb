@@ -83,7 +83,7 @@ class RemoteDocPresence extends RemotePresence {
       if (presence._pending.pv < presence.presenceVersion!) return presence._pending = null;
 
       if (presence._pending.v > presence._doc.version!) {
-        return presence._doc.fetch();
+        return presence._doc._fetch({}, undefined);
       }
 
       if (!presence._catchUpStalePresence()) return;
@@ -130,7 +130,7 @@ class RemoteDocPresence extends RemotePresence {
 
     if (!this._opCache) {
       this._startCachingOps();
-      this._doc.fetch();
+      this._doc._fetch({}, undefined);
       this.presence._requestRemotePresence();
       return false;
     }
