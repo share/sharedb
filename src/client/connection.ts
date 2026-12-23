@@ -894,6 +894,14 @@ class Connection {
     var presence: Presence = util.digOrCreate(this._presences, channel, function() {
       return new DocPresence(connection, collection, id);
     });
+    // Channel names are ambiguous if they contain dots, so the cached instance may belong to something else
+    var isForThisDoc = presence instanceof DocPresence && presence.collection === collection && presence.id === id;
+    if (!isForThisDoc) {
+      throw new ShareDBError(
+        ERROR_CODE.ERR_PRESENCE_CHANNEL_COLLISION,
+        'Presence channel is already in use by a different presence: ' + channel
+      );
+    }
     presence._wantsDestroy = false;
     return presence;
   }
