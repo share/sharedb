@@ -682,7 +682,7 @@ class Connection {
     }
     var query = this._firstQuery(hasPending);
     if (query) {
-      query.once('ready', this._nothingPendingRetry(callback));
+      this._onceQuerySettled(query, this._nothingPendingRetry(callback));
       return;
     }
     var snapshotRequest = this._firstSnapshotRequest();
@@ -701,6 +701,17 @@ class Connection {
         connection.whenNothingPending(callback);
       });
     };
+  }
+
+  _onceQuerySettled(query: Query, callback: () => void) {
+    // A query that's destroyed before its first results arrive never emits 'ready'
+    var onSettled = function() {
+      query.removeListener('ready', onSettled);
+      query.removeListener('destroy', onSettled);
+      callback();
+    };
+    query.on('ready', onSettled);
+    query.on('destroy', onSettled);
   }
 
   _firstDoc(fn: (doc: Doc) => boolean) {
