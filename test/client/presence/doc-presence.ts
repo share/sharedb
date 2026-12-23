@@ -1906,6 +1906,46 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('calls back presence that was waiting for pending ops when the doc is deleted', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+
+    async.parallel([
+      function(next) {
+        doc1.submitOp({index: 12, value: ': His Dark Materials'}, next);
+      },
+      function(next) {
+        localPresence1.submit({index: 20}, next);
+      },
+      function(next) {
+        doc1.del(next);
+      }
+    ], function(error) {
+      if (error) return done(error);
+      expect(localPresence1._pendingMessages).to.be.empty;
+      done();
+    });
+  });
+
+  it('destroys presence that was waiting for pending ops when the doc is deleted', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+
+    async.parallel([
+      function(next) {
+        doc1.submitOp({index: 12, value: ': His Dark Materials'}, next);
+      },
+      function(next) {
+        localPresence1.destroy(next);
+      },
+      function(next) {
+        doc1.del(next);
+      }
+    ], function(error) {
+      if (error) return done(error);
+      expect(Object.keys(presence1.localPresences)).to.be.empty;
+      done();
+    });
+  });
+
   it('does not transform presence submitted in an op event when the presence was created late', function(done) {
     var localPresence1;
 
