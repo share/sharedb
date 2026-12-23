@@ -156,6 +156,12 @@ export interface BackendSubmitOptions {
   [key: string]: unknown;
 }
 
+/** Augmented by importing `sharedb/lib/promises` */
+export interface OptIns {}
+type IfPromisesEnabled<Enabled, Disabled> = OptIns extends {promises: true} ? Enabled : Disabled;
+export type PromiseIfEnabled<T = void> = IfPromisesEnabled<Promise<T>, void>;
+export type RequiresPromises<T> = IfPromisesEnabled<T, never>;
+
 export type Callback = (err?: ShareDBError | null) => any;
 export type BasicCallback = (err?: globalThis.Error | null) => void;
 

@@ -616,7 +616,7 @@ describe('DocPresence', function() {
     {description: 'for another doc', c: 'books', d: 'subtle-knife'}
   ].forEach(function(test) {
     it('ignores remote presence on its channel ' + test.description, function(done) {
-      sinon.spy(doc2, 'fetch');
+      sinon.spy(doc2, '_fetch');
 
       [doc2.version, doc2.version + 1].forEach(function(version, index) {
         var message = presence1.create('presence-' + index)._message();
@@ -631,7 +631,7 @@ describe('DocPresence', function() {
       doc2.whenNothingPending(function() {
         expect(presence2.remotePresences).to.be.empty;
         expect(presence2._remotePresenceInstances).to.be.empty;
-        expect(doc2.fetch).not.to.have.been.called;
+        expect(doc2._fetch).not.to.have.been.called;
         done();
       });
     });
@@ -769,7 +769,7 @@ describe('DocPresence', function() {
   it('clamps a leave ahead of the doc to the doc version', function(done) {
     var localPresence1 = presence1.create('presence-1');
     localPresence1.on('error', done);
-    sinon.spy(doc2, 'fetch');
+    sinon.spy(doc2, '_fetch');
 
     async.series([
       presence2.subscribe.bind(presence2),
@@ -778,7 +778,7 @@ describe('DocPresence', function() {
           expect(id).to.equal('presence-1');
           expect(presence).to.be.null;
           expect(connection1.agent.presenceRequests[presence1.channel]['presence-1'].v).to.equal(doc1.version);
-          expect(doc2.fetch).not.to.have.been.called;
+          expect(doc2._fetch).not.to.have.been.called;
           next();
         });
 

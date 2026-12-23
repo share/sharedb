@@ -36,6 +36,8 @@ Unsubscribe and stop firing events.
 query.destroy([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function

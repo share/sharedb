@@ -24,6 +24,8 @@ Update the local representation of presence, and broadcast that presence to any 
 localPresence.submit(presence [, callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 `presence` -- Object
 
 > The presence object to broadcast. The structure of `presence` will depend on the [type]({{ site.baseurl }}{% link types/index.md %})
@@ -54,6 +56,8 @@ This can be useful if local presence is set to periodically expire (e.g. after a
 localPresence.send([callback])
 ```
 
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
+
 {: .d-inline-block }
 
 `callback` -- Function
@@ -74,6 +78,8 @@ Inform all remote clients that this presence is now `null`, and deletes itself f
 ```javascript
 localPresence.destroy([callback])
 ```
+
+Returns a promise if called without a callback and [promises]({{ site.baseurl }}{% link promises.md %}) are enabled.
 
 {: .d-inline-block }
 

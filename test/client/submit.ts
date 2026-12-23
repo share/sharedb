@@ -1527,13 +1527,13 @@ export = function() {
       });
 
       it('is sent ops it has missed when submitting, without calling fetch', function(done) {
-        sinon.spy(doc, 'fetch');
+        sinon.spy(doc, '_fetch');
 
         doc.submitOp([{p: ['age'], oi: 2}], errorHandler(done));
 
         doc.once('op', function() {
           expect(doc.data).to.eql({name: 'fido', tricks: ['fetch'], age: 2});
-          expect(doc.fetch.called).to.be.false;
+          expect(doc._fetch.called).to.be.false;
           done();
         });
       });

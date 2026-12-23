@@ -11,5 +11,6 @@
       "sharedb/*": ["../../*"]
     }
   },
-  "include": ["**/*.ts", "**/*.mts"]
+  "include": ["**/*.ts", "**/*.mts"],
+  "exclude": ["promises"]
 }

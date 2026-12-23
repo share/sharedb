@@ -14,6 +14,8 @@ import type {
   Callback,
   DocEventMap,
   IngestibleSnapshot,
+  PromiseIfEnabled,
+  RequiresPromises,
   ShareDBSourceOptions,
   Type,
   TypedEmitter,
@@ -189,7 +191,11 @@ class Doc<T = any> {
     this._dataStateVersion = 0;
   }
 
-  destroy(callback?: Callback): void {
+  destroy(callback: Callback): void;
+  destroy(): PromiseIfEnabled;
+  destroy(callback?: Callback): PromiseIfEnabled | void;
+  destroy(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.destroy(callback));
     this._wantsDestroy = true;
     var doc = this;
     doc.whenNothingPending(function() {
@@ -246,8 +252,17 @@ class Doc<T = any> {
    * @param snapshot.type
    * @param callback
    */
-  ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback?: Callback): void;
+  ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback: Callback): void;
+  ingestSnapshot(snapshot: IngestibleSnapshot<T>): PromiseIfEnabled;
+  ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback?: Callback): PromiseIfEnabled | void;
   ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise((callback) => this.ingestSnapshot(snapshot, callback));
+    }
+    this._ingestSnapshot(snapshot, callback);
+  }
+
+  _ingestSnapshot(snapshot: IngestibleSnapshot<T>, callback: Callback | undefined) {
     if (!snapshot) return callback && callback();
 
     if (typeof snapshot.v !== 'number') {
@@ -281,7 +296,7 @@ class Doc<T = any> {
       }
       // If we got a snapshot for a version further along than the document is
       // currently, issue a fetch to get the latest ops and catch us up
-      if (snapshot.v > this.version) return this.fetch(callback);
+      if (snapshot.v > this.version) return this._fetch({}, callback);
       return callback && callback();
     }
 
@@ -301,14 +316,17 @@ class Doc<T = any> {
     callback && callback();
   }
 
-  whenNothingPending(callback: () => void): void {
+  whenNothingPending(this: RequiresPromises<Doc<T>>): Promise<void>;
+  whenNothingPending(callback: () => void): void;
+  whenNothingPending(callback?: () => void) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.whenNothingPending(callback));
     var doc = this;
     util.nextTick(function() {
       if (doc.hasPending()) {
-        doc.once('nothing pending', callback);
+        doc.once('nothing pending', callback!);
         return;
       }
-      callback();
+      callback!();
     });
   }
 
@@ -364,7 +382,7 @@ class Doc<T = any> {
       };
     }
     if (error) return this._emitResponseError(error, callback);
-    this.ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
+    this._ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
     this._emitNothingPending();
   }
 
@@ -382,7 +400,7 @@ class Doc<T = any> {
     }
     if (error) return this._emitResponseError(error, callback);
     this.subscribed = request.wantSubscribe;
-    if (this.subscribed) this.ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
+    if (this.subscribed) this._ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
     else if (callback) callback();
     this._emitNothingPending();
     this._flushSubscribe();
@@ -425,7 +443,7 @@ class Doc<T = any> {
       // Fetch only sends a new fetch command if no fetches are inflight, which
       // will act as a natural debouncing so we don't send multiple fetch
       // requests for many ops received at once.
-      this.fetch();
+      this._fetch({}, undefined);
       return;
     }
 
@@ -483,17 +501,21 @@ class Doc<T = any> {
 
   _resubscribe() {
     if (!this.pendingSubscribe.length && this.wantSubscribe) {
-      return this.subscribe();
+      return this._queueSubscribe(true, undefined);
     }
     var willFetch = this.pendingSubscribe.some(function(request) {
       return request.wantSubscribe;
     });
-    if (!willFetch && this.pendingFetch.length) this.fetch();
+    if (!willFetch && this.pendingFetch.length) this._fetch({}, undefined);
     this._flushSubscribe();
   }
 
   /** Request the current document snapshot or ops that bring us up to date */
-  fetch(callback?: Callback): void {
+  fetch(callback: Callback): void;
+  fetch(): PromiseIfEnabled;
+  fetch(callback?: Callback): PromiseIfEnabled | void;
+  fetch(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.fetch(callback));
     this._fetch({}, callback);
   }
 
@@ -508,7 +530,11 @@ class Doc<T = any> {
   }
 
   /** Fetch the initial document and keep receiving updates */
-  subscribe(callback?: Callback): void {
+  subscribe(callback: Callback): void;
+  subscribe(): PromiseIfEnabled;
+  subscribe(callback?: Callback): PromiseIfEnabled | void;
+  subscribe(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.subscribe(callback));
     var wantSubscribe = true;
     this._queueSubscribe(wantSubscribe, callback);
   }
@@ -517,7 +543,11 @@ class Doc<T = any> {
    * Unsubscribe. The data will stay around in local memory, but we'll stop
    * receiving updates
    */
-  unsubscribe(callback?: Callback): void {
+  unsubscribe(callback: Callback): void;
+  unsubscribe(): PromiseIfEnabled;
+  unsubscribe(callback?: Callback): PromiseIfEnabled | void;
+  unsubscribe(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.unsubscribe(callback));
     var wantSubscribe = false;
     this._queueSubscribe(wantSubscribe, callback);
   }
@@ -898,12 +928,18 @@ class Doc<T = any> {
    *
    * @fires before op, op, after op
    */
-  submitOp(component: any, callback?: Callback): void;
-  submitOp(component: any, options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  submitOp(component: any, callback: Callback): void;
+  submitOp(component: any, options: ShareDBSourceOptions | null | undefined, callback: Callback): void;
+  submitOp(component: any, options?: ShareDBSourceOptions | null): PromiseIfEnabled;
+  submitOp(component: any, callback?: Callback): PromiseIfEnabled | void;
+  submitOp(component: any, options?: ShareDBSourceOptions | null, callback?: Callback): PromiseIfEnabled | void;
   submitOp(component: any, options?: ShareDBSourceOptions | null | Callback, callback?: Callback) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise((callback) => this.submitOp(component, options as ShareDBSourceOptions | null, callback));
     }
     var op = {op: component};
     var source = options && options.source;
@@ -921,10 +957,24 @@ class Doc<T = any> {
    * @param options  {source: ...}
    * @param callback  called when operation submitted
    */
-  create(): void;
-  create(data: T, callback?: Callback): void;
-  create(data: T, type?: string | null, callback?: Callback): void;
-  create(data: T, type?: string | null, options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  create(data: T, callback: Callback): void;
+  create(data: T, type: string | null | undefined, callback: Callback): void;
+  create(
+    data: T,
+    type: string | null | undefined,
+    options: ShareDBSourceOptions | null | undefined,
+    callback: Callback
+  ): void;
+  create(): PromiseIfEnabled;
+  create(data: T, type?: string | null, options?: ShareDBSourceOptions | null): PromiseIfEnabled;
+  create(data: T, callback?: Callback): PromiseIfEnabled | void;
+  create(data: T, type?: string | null, callback?: Callback): PromiseIfEnabled | void;
+  create(
+    data: T,
+    type?: string | null,
+    options?: ShareDBSourceOptions | null,
+    callback?: Callback
+  ): PromiseIfEnabled | void;
   create(
     data?: T,
     type?: string | null | Callback,
@@ -938,6 +988,11 @@ class Doc<T = any> {
     } else if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise((callback) => {
+        this.create(data as T, type as string | null, options as ShareDBSourceOptions | null, callback);
+      });
     }
     if (!type) {
       type = types.defaultType.uri;
@@ -960,12 +1015,18 @@ class Doc<T = any> {
    * @param options  {source: ...}
    * @param callback  called when operation submitted
    */
-  del(callback?: Callback): void;
-  del(options?: ShareDBSourceOptions | null, callback?: Callback): void;
+  del(callback: Callback): void;
+  del(options: ShareDBSourceOptions | null | undefined, callback: Callback): void;
+  del(options?: ShareDBSourceOptions | null): PromiseIfEnabled;
+  del(callback?: Callback): PromiseIfEnabled | void;
+  del(options?: ShareDBSourceOptions | null, callback?: Callback): PromiseIfEnabled | void;
   del(options?: ShareDBSourceOptions | null | Callback, callback?: Callback) {
     if (typeof options === 'function') {
       callback = options;
       options = null;
+    }
+    if (util.shouldReturnPromise(callback)) {
+      return util.toPromise((callback) => this.del(options as ShareDBSourceOptions | null, callback));
     }
     if (!this.type) {
       var err = new ShareDBError(ERROR_CODE.ERR_DOC_DOES_NOT_EXIST, 'Document does not exist');
@@ -1009,7 +1070,7 @@ class Doc<T = any> {
       logger.warn('Invalid version from server. Expected: ' + this.version + ' Received: ' + message.v, message);
 
       // Fetching should get us back to a working document state
-      return this.fetch();
+      return this._fetch({}, undefined);
     }
 
     if (message[ACTIONS.fixup]) {

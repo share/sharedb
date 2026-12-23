@@ -52,7 +52,7 @@
     "test": "mocha",
     "test-cover": "npm run build:lib -- --sourceMap && npm run build:test -- --sourceMap && nyc --temp-dir=coverage -r text -r lcov mocha",
     "pretest-types": "npm run build",
-    "test-types": "tsc -p test --noEmit && tsc -p test/types",
+    "test-types": "tsc -p test --noEmit && tsc -p test/types && tsc -p test/types/promises",
     "lint": "eslint",
     "lint:fix": "eslint --fix"
   },

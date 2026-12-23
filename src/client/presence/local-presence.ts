@@ -5,7 +5,7 @@ import type ShareDBError = require('../../error');
 import type Connection = require('../connection');
 import type Presence = require('./presence');
 import type {PresenceSubmitRequest} from '../../message-actions';
-import type {Callback, LocalPresenceEventMap, TypedEmitter} from '../../sharedb';
+import type {Callback, LocalPresenceEventMap, PromiseIfEnabled, TypedEmitter} from '../../sharedb';
 
 export = LocalPresence;
 
@@ -36,19 +36,43 @@ class LocalPresence<T = any> {
     this._callbacksByPresenceVersion = Object.create(null);
   }
 
-  submit(value: T | null, callback?: Callback): void {
-    this.value = value;
-    this.send(callback);
+  submit(value: T | null, callback: Callback): void;
+  submit(value: T | null): PromiseIfEnabled;
+  submit(value: T | null, callback?: Callback): PromiseIfEnabled | void;
+  submit(value: T | null, callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.submit(value, callback));
+    this._submit(value, callback);
   }
 
-  send(callback?: Callback): void {
+  _submit(value: T | null, callback: Callback | undefined) {
+    this.value = value;
+    this._send(callback);
+  }
+
+  send(callback: Callback): void;
+  send(): PromiseIfEnabled;
+  send(callback?: Callback): PromiseIfEnabled | void;
+  send(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.send(callback));
+    this._send(callback);
+  }
+
+  _send(callback: Callback | undefined) {
     var message = this._message();
     this._pendingMessages.push(message);
     this._callbacksByPresenceVersion[message.pv] = callback;
     this._sendPending();
   }
 
-  destroy(callback?: Callback): void {
+  destroy(callback: Callback): void;
+  destroy(): PromiseIfEnabled;
+  destroy(callback?: Callback): PromiseIfEnabled | void;
+  destroy(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.destroy(callback));
+    this._destroy(callback);
+  }
+
+  _destroy(callback: Callback | undefined) {
     var presence = this;
     this.submit(null, function(error) {
       if (error) return presence._callbackOrEmit(error, callback);

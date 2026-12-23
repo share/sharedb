@@ -12,7 +12,14 @@ import type {
   QueryResultData,
   QueryUnsubscribeRequest
 } from '../message-actions';
-import type {Callback, IngestibleSnapshot, QueryEventMap, RequestQuery, TypedEmitter} from '../sharedb';
+import type {
+  Callback,
+  IngestibleSnapshot,
+  PromiseIfEnabled,
+  QueryEventMap,
+  RequestQuery,
+  TypedEmitter
+} from '../sharedb';
 
 type QueryCallback<T> = (err: ShareDBError | null, results: Array<Doc<T>>, extra?: any) => void;
 
@@ -122,7 +129,11 @@ class Query<T = any> {
    * Destroy the query object. Any subsequent messages for the query will be
    * ignored by the connection.
    */
-  destroy(callback?: Callback): void {
+  destroy(callback: Callback): void;
+  destroy(): PromiseIfEnabled;
+  destroy(callback?: Callback): PromiseIfEnabled | void;
+  destroy(callback?: Callback) {
+    if (util.shouldReturnPromise(callback)) return util.toPromise((callback) => this.destroy(callback));
     if (this.connection.canSend && this.action === ACTIONS.querySubscribe) {
       this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id} satisfies QueryUnsubscribeRequest);
     }
@@ -173,7 +184,7 @@ class Query<T = any> {
         wait++;
         var snapshot = data[id];
         var doc = this.connection.get(snapshot.c || this.collection, id);
-        doc.ingestSnapshot(snapshot as IngestibleSnapshot, finish);
+        doc._ingestSnapshot(snapshot as IngestibleSnapshot, finish);
       }
     }
 
@@ -185,7 +196,7 @@ class Query<T = any> {
     for (var i = 0; i < snapshots.length; i++) {
       var snapshot = snapshots[i];
       var doc = this.connection.get(snapshot.c || this.collection, snapshot.d);
-      doc.ingestSnapshot(snapshot as IngestibleSnapshot, finish);
+      doc._ingestSnapshot(snapshot as IngestibleSnapshot, finish);
       results.push(doc);
     }
     return results;
