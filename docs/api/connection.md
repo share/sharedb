@@ -230,6 +230,8 @@ Return value
 
 > A [`Presence`]({{ site.baseurl }}{% link api/presence.md %}) instance tied to the given document
 
+A document's presence channel is `collection + '.' + id`, so different names containing dots can share a channel. Calling `getDocPresence()` when this connection already holds a different presence on that channel (another document's, or one from `getPresence()`) will throw an error with code `ERR_PRESENCE_CHANNEL_COLLISION`.
+
 ### ping()
 
 Send a short message to the server, which will respond with another short message, emitted on the connection as a

@@ -1177,6 +1177,53 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('does not return the presence of another doc whose channel is the same', function() {
+    var notesPresence = connection1.getDocPresence('notes', 'private.alice');
+
+    expect(function() {
+      connection1.getDocPresence('notes.private', 'alice');
+    }).to.throw(ShareDBError).with.property('code', 'ERR_PRESENCE_CHANNEL_COLLISION');
+    expect(connection1.getDocPresence('notes', 'private.alice')).to.equal(notesPresence);
+  });
+
+  it('does not return an untyped presence as a doc presence', function() {
+    var presence = connection1.getPresence('books.emma');
+
+    expect(function() {
+      connection1.getDocPresence('books', 'emma');
+    }).to.throw(ShareDBError).with.property('code', 'ERR_PRESENCE_CHANNEL_COLLISION');
+    expect(connection1.getPresence('books.emma')).to.equal(presence);
+  });
+
+  it('can use a doc with the same channel after destroying the other doc presence', function(done) {
+    var diaryDoc1 = connection1.get('notes.private', 'alice');
+    var diaryDoc2 = connection2.get('notes.private', 'alice');
+    var notesPresence = connection1.getDocPresence('notes', 'private.alice');
+    var diaryPresence2 = connection2.getDocPresence('notes.private', 'alice');
+
+    async.series([
+      diaryDoc2.create.bind(diaryDoc2, 'Dear diary', presenceTestType.type.name),
+      diaryDoc1.fetch.bind(diaryDoc1),
+      diaryPresence2.subscribe.bind(diaryPresence2),
+      notesPresence.subscribe.bind(notesPresence),
+      function(next) {
+        notesPresence.destroy(next);
+        // A rejected call must not cancel the pending destroy
+        expect(function() {
+          connection1.getDocPresence('notes.private', 'alice');
+        }).to.throw(ShareDBError);
+      },
+      function(next) {
+        var diaryPresence1 = connection1.getDocPresence('notes.private', 'alice');
+        diaryPresence2.once('receive', function(id, value) {
+          expect(value).to.eql({index: 1});
+          next();
+        });
+        diaryPresence1.create('diary-presence').submit({index: 1}, errorHandler(done));
+      }
+    ], done);
+  });
+
   it('only sends presence responses for the associated doc', function(done) {
     var localPresence1 = presence1.create('presence-1');
     var localPresence2 = presence2.create('presence-2');
