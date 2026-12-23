@@ -85,6 +85,17 @@ class LocalDocPresence extends LocalPresence {
     var presence = this;
     this._doc.whenNothingPending(function() {
       presence._isSending = false;
+      if (!presence._doc.type) {
+        // The doc was deleted while this presence waited. The delete has
+        // already set the pending presence to null, which needs no message
+        // for a doc that does not exist (see submit()).
+        presence._pendingMessages.forEach(function(message) {
+          presence._callbackOrEmit(null, presence._getCallback(message.pv));
+        });
+        presence._pendingMessages = [];
+        presence._docDataVersionByPresenceVersion = Object.create(null);
+        return;
+      }
       if (!presence.connection.canSend) return;
 
       presence._pendingMessages.forEach(function(message) {
