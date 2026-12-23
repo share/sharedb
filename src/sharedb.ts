@@ -207,6 +207,7 @@ export interface QueryEventMap<T> {
   'move': (moved: Array<Doc<T>>, from: number, to: number) => void;
   'changed': (docs: Array<Doc<T>>) => void;
   'extra': (extra: any) => void;
+  'destroy': () => void;
 }
 
 export type ReceivePresenceListener<T> = (id: string, value: T | null) => void;

@@ -127,6 +127,7 @@ class Query<T = any> {
       this.connection.send({a: ACTIONS.queryUnsubscribe, id: this.id} satisfies QueryUnsubscribeRequest);
     }
     this.connection._destroyQuery(this);
+    this.emit('destroy');
     // There is a callback for consistency, but we don't actually wait for the
     // server's unsubscribe message currently
     if (callback) util.nextTick(callback);

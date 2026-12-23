@@ -87,5 +87,27 @@ describe('client connection', function() {
         });
       });
     });
+    it('connection.whenNothingPending() calls back if a pending ' + method + ' is destroyed', function(done) {
+      var connection = this.backend.connect();
+      connection.once('connected', function() {
+        var query = connection[method]('dogs', {});
+        connection.whenNothingPending(done);
+        query.destroy();
+      });
+    });
+    it('connection.whenNothingPending() only calls back once if ' + method + ' is destroyed later', function(done) {
+      var connection = this.backend.connect();
+      var query = connection[method]('dogs', {});
+      var calls = 0;
+      connection.whenNothingPending(function() {
+        calls++;
+        query.destroy(function() {
+          setTimeout(function() {
+            expect(calls).equal(1);
+            done();
+          });
+        });
+      });
+    });
   });
 });
