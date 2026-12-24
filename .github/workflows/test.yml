@@ -57,6 +57,26 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           parallel-finished: true
 
+  types:
+    name: TypeScript ${{ matrix.typescript }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        typescript:
+        - '5.8' # The oldest version we support, as stated in README.md
+        - latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v7
+    - name: Install
+      run: npm install --ignore-scripts
+    - name: Build
+      run: npm run build:lib
+    # Only our declarations have to work on every version: we always build with our own TypeScript
+    - name: Type tests
+      run: npx --yes --package typescript@${{ matrix.typescript }} tsc -p test/types
+
   examples:
     name: Example sharedb ranges
     runs-on: ubuntu-latest

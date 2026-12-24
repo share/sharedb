@@ -36,6 +36,10 @@ tracker](https://github.com/share/sharedb/issues).
 
 https://share.github.io/sharedb/
 
+## TypeScript
+
+ShareDB ships its own type declarations, which support TypeScript 5.8 and later.
+
 ## Examples
 
 ### Counter
