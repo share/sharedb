@@ -60,6 +60,7 @@ interface PendingPresenceBroadcast {
   pv: number;
   retracted: boolean;
   superseded: boolean;
+  presence: PresenceMessage;
 }
 
 /**
@@ -917,14 +918,18 @@ class Agent<TCustom = any> {
       this._unsubscribeDocVersion.bind(this) :
       this._subscribeDocVersion.bind(this);
 
+    function reject(error: Rejection) {
+      agent._removePendingPresenceBroadcast(pendingBroadcast);
+      agent._releaseDocVersion(presence, function() {
+        callback(error);
+      });
+    }
+
     subscriptionUpdater(presence.c, presence.d, function(error) {
-      if (error) {
-        agent._removePendingPresenceBroadcast(pendingBroadcast);
-        return callback(error);
-      }
+      if (error) return reject(error);
       backend.trigger(backend.MIDDLEWARE_ACTIONS.receivePresence, agent, context, function(error) {
+        if (error) return reject(error);
         agent._removePendingPresenceBroadcast(pendingBroadcast);
-        if (error) return callback(error);
         for (var i = 0; i < supersededBroadcasts.length; i++) {
           supersededBroadcasts[i].superseded = true;
         }
@@ -943,6 +948,7 @@ class Agent<TCustom = any> {
         }
 
         var trackedVersion = util.dig(agent.latestDocVersions, presence.c, presence.d);
+        if (leaving) agent._releaseDocVersion(presence, function() {});
         backend._transformPresenceToLatestVersion(
           agent,
           presence,
@@ -976,7 +982,14 @@ class Agent<TCustom = any> {
   }
 
   _addPendingPresenceBroadcast(presence: PresenceMessage) {
-    var broadcast = {channel: presence.ch, id: presence.id, pv: presence.pv, retracted: false, superseded: false};
+    var broadcast = {
+      channel: presence.ch,
+      id: presence.id,
+      pv: presence.pv,
+      retracted: false,
+      superseded: false,
+      presence: presence
+    };
     this._pendingPresenceBroadcasts.push(broadcast);
     return broadcast;
   }
@@ -1012,6 +1025,7 @@ class Agent<TCustom = any> {
       versions[id] = snapshot!.v;
 
       agent._subscribeMapToStream(agent.latestDocVersionStreams, collection, id, stream!, function(op) {
+        if (!stream!.open) return;
         if (agent._isOpFromCollidingChannel(collection, id, op)) return;
         // op.v behind snapshot.v by 1
         latestDocVersions[collection][id] = op.v + 1;
@@ -1026,6 +1040,22 @@ class Agent<TCustom = any> {
     if (stream) stream.destroy();
     util.digAndRemove(this.latestDocVersions, collection, id);
     util.nextTick(callback);
+  }
+
+  _releaseDocVersion(presence: PresenceMessage, callback: RejectionCallback) {
+    if (util.dig(this.latestDocVersions, presence.c, presence.d) === undefined) return callback();
+
+    var presences = this._pendingPresenceBroadcasts.map(function(broadcast) {
+      return broadcast.presence;
+    });
+    var requests = this.presenceRequests[presence.ch];
+    for (var id in requests) presences.push(requests[id]);
+
+    var isInUse = presences.some(function(other) {
+      return other.p !== null && other.c === presence.c && other.d === presence.d;
+    });
+    if (isInUse) return callback();
+    this._unsubscribeDocVersion(presence.c, presence.d, callback);
   }
 
   _createPresence(request: PresenceSubmitRequest): PresenceMessage {
