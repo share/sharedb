@@ -1687,6 +1687,119 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('releases the doc version stream of presence rejected by middleware', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+    var streamsCount = backend.pubsub.streamsCount;
+
+    backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+      next(new Error('rejected'));
+    });
+
+    localPresence1.submit({index: 1}, function(error) {
+      expect(error.message).to.equal('rejected');
+      expect(backend.pubsub.streamsCount).to.equal(streamsCount);
+      done();
+    });
+  });
+
+  ['presence-1', 'presence-2'].forEach(function(rejectedId) {
+    it('keeps the doc version stream of live presence when ' + rejectedId + ' is rejected', function(done) {
+      var localPresence1 = presence1.create('presence-1');
+      var rejectedPresence = rejectedId === 'presence-1' ? localPresence1 : presence1.create(rejectedId);
+      var streamsCount = backend.pubsub.streamsCount;
+
+      backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+        var isRejected = context.presence.p && context.presence.p.index === 2;
+        next(isRejected ? new Error('rejected') : null);
+      });
+
+      async.series([
+        localPresence1.submit.bind(localPresence1, {index: 1}),
+        function(next) {
+          rejectedPresence.submit({index: 2}, function(error) {
+            expect(error.message).to.equal('rejected');
+            expect(backend.pubsub.streamsCount).to.equal(streamsCount + 1);
+            next();
+          });
+        }
+      ], done);
+    });
+  });
+
+  it('keeps the doc version stream until other presence fails to look up its doc version', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+    var localPresence2 = presence1.create('presence-2');
+    var streamsCount = backend.pubsub.streamsCount;
+    var failLookup;
+
+    backend.use(backend.MIDDLEWARE_ACTIONS.readSnapshots, function(context, next) {
+      if (failLookup) return next();
+      failLookup = next;
+    });
+    backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+      next(new Error('rejected'));
+    });
+
+    localPresence1.submit({index: 1}, function(error) {
+      expect(error.message).to.contain('denied');
+      expect(backend.pubsub.streamsCount).to.equal(streamsCount);
+      done();
+    });
+    localPresence2.submit({index: 2}, function(error) {
+      expect(error.message).to.equal('rejected');
+      expect(backend.pubsub.streamsCount).to.equal(streamsCount + 2);
+      failLookup(new Error('denied'));
+    });
+  });
+
+  it('ignores an op that reaches the doc version stream as its presence is rejected', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+    var streamsCount = backend.pubsub.streamsCount;
+    var finishLookup;
+
+    backend.use(backend.MIDDLEWARE_ACTIONS.readSnapshots, function(context, next) {
+      finishLookup = next;
+      doc2.submitOp({index: 5, value: 'ern'}, errorHandler(done));
+    });
+    backend.use(backend.MIDDLEWARE_ACTIONS.afterWrite, function(context, next) {
+      process.nextTick(finishLookup);
+      next();
+    });
+    backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+      next(new Error('rejected'));
+    });
+
+    localPresence1.submit({index: 1}, function(error) {
+      expect(error.message).to.equal('rejected');
+      expect(backend.pubsub.streamsCount).to.equal(streamsCount);
+      done();
+    });
+  });
+
+  it('releases the doc version stream of presence rejected during another presence\'s leave', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+    var localPresence2 = presence1.create('presence-2');
+    var streamsCount = backend.pubsub.streamsCount;
+
+    backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+      if (context.presence.id === 'presence-2') return next(new Error('rejected'));
+      if (context.presence.p !== null) return next();
+      localPresence2.submit({index: 2}, function(error) {
+        expect(error.message).to.equal('rejected');
+        next();
+      });
+    });
+
+    async.series([
+      localPresence1.submit.bind(localPresence1, {index: 1}),
+      localPresence1.destroy.bind(localPresence1),
+      function(next) {
+        expect(backend.pubsub.streamsCount).to.equal(streamsCount);
+        next();
+      }
+    ], done);
+  });
+
   it('releases the doc version stream of presence transformed across a delete when unsubscribing', function(done) {
     var localPresence1 = presence1.create('presence-1');
 
