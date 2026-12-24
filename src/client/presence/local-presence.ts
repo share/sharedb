@@ -1,7 +1,7 @@
 import emitter = require('../../emitter');
 import {ACTIONS} from '../../message-actions';
 import util = require('../../util');
-import type ShareDBError = require('../../error');
+import ShareDBError = require('../../error');
 import type Connection = require('../connection');
 import type Presence = require('./presence');
 import type {PresenceSubmitRequest} from '../../message-actions';
@@ -42,6 +42,15 @@ class LocalPresence<T = any> {
   }
 
   send(callback?: Callback): void {
+    // A destroyed LocalPresence can't receive acknowledgements, so answer now
+    if (this.presence.localPresences[this.presenceId] !== this) {
+      if (this.value === null) return this._callbackOrEmit(null, callback);
+      var error = new ShareDBError(
+        ShareDBError.CODES.ERR_PRESENCE_DESTROYED,
+        'Cannot submit presence. LocalPresence has been destroyed'
+      );
+      return this._callbackOrEmit(error, callback);
+    }
     var message = this._message();
     this._pendingMessages.push(message);
     this._callbacksByPresenceVersion[message.pv] = callback;
@@ -52,7 +61,12 @@ class LocalPresence<T = any> {
     var presence = this;
     this.submit(null, function(error) {
       if (error) return presence._callbackOrEmit(error, callback);
-      delete presence.presence.localPresences[presence.presenceId];
+      // Stay registered while other messages still await an acknowledgement, so
+      // that their callbacks can be found
+      var isAwaitingAck = Object.keys(presence._callbacksByPresenceVersion).length > 0;
+      if (!isAwaitingAck && presence.presence.localPresences[presence.presenceId] === presence) {
+        delete presence.presence.localPresences[presence.presenceId];
+      }
       if (callback) callback();
     });
   }
