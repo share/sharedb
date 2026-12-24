@@ -128,6 +128,13 @@ class RemoteDocPresence extends RemotePresence {
   _catchUpStalePresence() {
     if (this._pending!.v >= this._doc.version!) return true;
 
+    // A leave is still a leave after any op, and nobody resends one, so
+    // there's nothing to catch up
+    if (this._pending!.p === null) {
+      this._stopCachingOps();
+      return true;
+    }
+
     if (!this._opCache) {
       this._startCachingOps();
       this._doc.fetch();
