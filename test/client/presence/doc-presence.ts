@@ -791,6 +791,43 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('applies a leave that arrives behind the doc version', function(done) {
+    var localPresence1 = presence1.create('presence-1');
+
+    async.series([
+      presence2.subscribe.bind(presence2),
+      function(next) {
+        presence2.once('receive', function() {
+          next();
+        });
+        localPresence1.submit({index: 1}, errorHandler(done));
+      },
+      function(next) {
+        presencePauser.pause();
+        presencePauser.onPause = function() {
+          presencePauser.onPause = null;
+          next();
+        };
+        localPresence1.submit(null, errorHandler(done));
+      },
+      function(next) {
+        doc2.once('op', function() {
+          next();
+        });
+        doc1.submitOp({index: 0, value: 'The '}, errorHandler(done));
+      },
+      function(next) {
+        presence2.on('receive', function(id, presence) {
+          if (presence !== null) return;
+          expect(id).to.equal('presence-1');
+          expect(presence2.remotePresences).not.to.have.property('presence-1');
+          next();
+        });
+        presencePauser.resume();
+      }
+    ], done);
+  });
+
   it('broadcasts null presence on disconnect after rejecting presence ahead of the doc', function(done) {
     var localPresence1 = presence1.create('presence-1');
 
