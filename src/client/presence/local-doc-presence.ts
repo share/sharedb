@@ -142,6 +142,17 @@ class LocalDocPresence extends LocalPresence {
   }
 
   _handleLoad() {
+    var presence = this;
+    this._pendingMessages.forEach(function(message) {
+      var callback = presence._getCallback(message.pv);
+      if (!callback) return;
+      var error = message.p === null ? null : new ShareDBError(
+        ERROR_CODE.ERR_DOC_IN_HARD_ROLLBACK,
+        'Presence discarded because the document was reloaded'
+      );
+      presence._callbackOrEmit(error, callback);
+    });
+
     this.value = null;
     this._pendingMessages = [];
     this._docDataVersionByPresenceVersion = Object.create(null);

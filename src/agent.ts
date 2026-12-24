@@ -624,8 +624,12 @@ class Agent<TCustom = any> {
         case ACTIONS.snapshotFetchByTimestamp:
           return this._fetchSnapshotByTimestamp(request.c, request.d, request.ts, callback);
         case ACTIONS.presence:
-          if (!this.backend.presenceEnabled) return;
           var presence = this._createPresence(request);
+          if (!this.backend.presenceEnabled) {
+            // There's nothing to leave, so a leave can be acknowledged as normal
+            if (presence.p === null) return callback(null, presence);
+            return callback(presenceNotEnabledError());
+          }
           if (presence.t && !util.supportsPresence(types.map[presence.t])) {
             return callback({
               code: ERROR_CODE.ERR_TYPE_DOES_NOT_SUPPORT_PRESENCE,
@@ -635,7 +639,7 @@ class Agent<TCustom = any> {
           var olderBroadcasts = presence.p === null ? this._olderPendingPresenceBroadcasts(presence) : [];
           return this._broadcastPresence(presence, olderBroadcasts, callback);
         case ACTIONS.presenceSubscribe:
-          if (!this.backend.presenceEnabled) return;
+          if (!this.backend.presenceEnabled) return callback(presenceNotEnabledError());
           return this._subscribePresence(request.ch, request.seq, callback);
         case ACTIONS.presenceUnsubscribe:
           return this._unsubscribePresence(request.ch, request.seq, callback);
@@ -1154,6 +1158,10 @@ function getReplyErrorObject(err: string | (ErrorObject & {stack?: string})): Er
       message: err.message
     };
   }
+}
+
+function presenceNotEnabledError() {
+  return new ShareDBError(ERROR_CODE.ERR_PRESENCE_NOT_ENABLED, 'Presence is not enabled on this server');
 }
 
 function isInvalidName(name: unknown) {
