@@ -427,27 +427,11 @@ describe('Agent', function() {
       });
     });
 
-    function closeConnection(callback) {
-      connection.agent.stream.once('end', callback);
-      connection.close();
-    }
-
-    function opensStreams(count, step) {
-      return function(next) {
-        var streamsCount = backend.pubsub.streamsCount;
-        step(function(error) {
-          if (error) return next(error);
-          expect(backend.pubsub.streamsCount - streamsCount).to.equal(count);
-          next();
-        });
-      };
-    }
-
     it('destroys a stream that is missing from its subscription map', function(done) {
       connection.get('dogs', 'fido').subscribe(function(error) {
         if (error) return done(error);
         delete connection.agent.subscribedDocs.dogs;
-        closeConnection(function() {
+        util.closeConnection(connection, function() {
           expect(backend.pubsub.streamsCount).to.equal(0);
           done();
         });
@@ -510,23 +494,23 @@ describe('Agent', function() {
     it('destroys every pub/sub stream when the connection closes', function(done) {
       var presence = connection.getDocPresence('books', 'northern-lights');
       async.series([
-        opensStreams(1, function(next) {
+        util.changesStreamsCount(backend, 1, function(next) {
           connection.get('dogs', 'fido').subscribe(next);
         }),
-        opensStreams(2, function(next) {
+        util.changesStreamsCount(backend, 2, function(next) {
           connection.startBulk();
           connection.get('dogs', 'rex').subscribe();
           connection.get('dogs', 'spot').subscribe(next);
           connection.endBulk();
         }),
-        opensStreams(1, presence.subscribe.bind(presence)),
-        opensStreams(1, function(next) {
+        util.changesStreamsCount(backend, 1, presence.subscribe.bind(presence)),
+        util.changesStreamsCount(backend, 1, function(next) {
           presence.create('presence-1').submit({index: 0}, next);
         }),
-        opensStreams(1, function(next) {
+        util.changesStreamsCount(backend, 1, function(next) {
           connection.createSubscribeQuery('dogs', {}, null, next);
         }),
-        closeConnection,
+        util.closeConnection.bind(null, connection),
         function(next) {
           expect(backend.pubsub.streamsCount).to.equal(0);
           next();
@@ -721,8 +705,13 @@ describe('Agent', function() {
         if (replies.length === 1) return failRepoll();
         expect(replies[0]).not.to.have.property('error');
         expect(replies[1].error).to.have.property('message', 'Forbidden');
-        expect(connection.agent.subscribedQueries).to.have.property('1');
-        done();
+        connection.on('receive', function(request) {
+          if (request.data.a !== ACTIONS.queryUnsubscribe) return;
+          expect(backend.pubsub.streamsCount).to.equal(0);
+          done();
+        });
+        expect(backend.pubsub.streamsCount).to.equal(1);
+        connection.send({a: ACTIONS.queryUnsubscribe, id: 1});
       });
     });
 
