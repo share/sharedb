@@ -381,6 +381,28 @@ function commonTests(options) {
     });
   });
 
+  it('subscribe query unsubscribes from the server if a doc fails to load', function(done) {
+    var backend = this.backend;
+    var connection = backend.connect();
+    var connection2 = backend.connect();
+    var matchAllDbQuery = this.matchAllDbQuery;
+    connection.get('dogs', 'fido').create({age: 3}, function(err) {
+      if (err) return done(err);
+      backend.use('readSnapshots', function(context, cb) {
+        context.snapshots[0].type = 'unregistered';
+        cb();
+      });
+      connection2.createSubscribeQuery('dogs', matchAllDbQuery, null, function(err) {
+        expect(err).to.have.property('code', 'ERR_DOC_TYPE_NOT_RECOGNIZED');
+        connection2.once('pong', function() {
+          expect(connection2.agent.subscribedQueries).to.be.empty;
+          done();
+        });
+        connection2.ping();
+      });
+    });
+  });
+
   it('subscribed query does not get updated after connection is disconnected', function(done) {
     var connection = this.backend.connect();
     var connection2 = this.backend.connect();

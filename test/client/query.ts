@@ -171,6 +171,37 @@ export = function(options) {
           });
         });
       });
+
+      it(method + ' calls back once with an error if docs have unregistered types', function(done) {
+        var backend = this.backend;
+        var connection = backend.connect();
+        var connection2 = backend.connect();
+        var matchAllDbQuery = this.matchAllDbQuery;
+        async.parallel([
+          function(cb) {
+            connection.get('dogs', 'fido').create({age: 3}, cb);
+          },
+          function(cb) {
+            connection.get('dogs', 'spot').create({age: 5}, cb);
+          }
+        ], function(err) {
+          if (err) return done(err);
+          backend.use('readSnapshots', function(context, cb) {
+            context.snapshots.forEach(function(snapshot) {
+              snapshot.type = 'unregistered';
+            });
+            cb();
+          });
+          connection2[method]('dogs', matchAllDbQuery, null, function(err, results) {
+            expect(err).to.include({
+              code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
+              message: 'Missing type unregistered'
+            });
+            expect(results).to.equal(undefined);
+            done();
+          });
+        });
+      });
     });
 
     it('snapshot fetch from query does not advance version of doc with pending ops', function(done) {
