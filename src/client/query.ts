@@ -158,8 +158,15 @@ class Query<T = any> {
 
     var query = this;
     var wait = 1;
+    var failed = false;
     var finish = function(err?: ShareDBError | null) {
-      if (err) return query._finishResponse(err, callback);
+      if (failed) return;
+      if (err) {
+        failed = true;
+        // Unlike an error reply, the server has already subscribed us
+        query.destroy();
+        return query._finishResponse(err, callback);
+      }
       if (--wait) return;
       query._finishResponse(null, callback);
     };

@@ -499,6 +499,47 @@ export = function() {
         });
       });
 
+      it(method + ' returns an error if the doc type is not registered', function(done) {
+        this.backend.use('readSnapshots', function(request, next) {
+          request.snapshots[0].type = 'unregistered';
+          next();
+        });
+        var doc = this.backend.connect().get('dogs', 'fido').on('error', done);
+        var doc2 = this.backend.connect().get('dogs', 'fido').on('error', done);
+        doc.create({age: 3}, function(err) {
+          if (err) return done(err);
+          doc2[method](function(err) {
+            expect(err).to.include({
+              code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
+              message: 'Missing type unregistered'
+            });
+            expect(doc2.version).eql(null);
+            expect(doc2.data).eql(undefined);
+            done();
+          });
+        });
+      });
+
+      it(method + ' emits an error if the doc type is not registered and there are no callbacks', function(done) {
+        var backend = this.backend;
+        backend.use('readSnapshots', function(request, next) {
+          request.snapshots[0].type = 'unregistered';
+          next();
+        });
+        var doc = backend.connect().get('dogs', 'fido').on('error', done);
+        doc.create({age: 3}, function(err) {
+          if (err) return done(err);
+          var doc2 = backend.connect().get('dogs', 'fido');
+          doc2.on('error', function(err) {
+            expect(err.message).equal('Missing type unregistered');
+            done();
+          });
+          // The connection isn't open yet, so these both wait for the same reply
+          doc2.fetch();
+          doc2[method]();
+        });
+      });
+
       it(method + ' will call back when ops are pending', function(done) {
         var doc = this.backend.connect().get('dogs', 'fido').on('error', done);
         doc.create({age: 3}, function(err) {
@@ -804,6 +845,52 @@ export = function() {
             done();
           });
           doc.submitOp({p: ['age'], na: 1});
+        });
+      });
+    });
+
+    it('subscribe unsubscribes from the server if the doc type is not registered', function(done) {
+      this.backend.use('readSnapshots', function(request, next) {
+        request.snapshots[0].type = 'unregistered';
+        next();
+      });
+      var doc = this.backend.connect().get('dogs', 'fido').on('error', done);
+      var connection2 = this.backend.connect();
+      var doc2 = connection2.get('dogs', 'fido').on('error', done);
+      doc.create({age: 3}, function(err) {
+        if (err) return done(err);
+        doc2.subscribe(function(err) {
+          expect(err.code).equal('ERR_DOC_TYPE_NOT_RECOGNIZED');
+          expect(doc2.wantSubscribe).equal(false);
+          expect(doc2.subscribed).equal(false);
+          doc2.whenNothingPending(function() {
+            expect(connection2.agent.subscribedDocs).to.be.empty;
+            done();
+          });
+        });
+      });
+    });
+
+    it('stays subscribed if only an earlier subscribe finds an unregistered doc type', function(done) {
+      var isFirstRead = true;
+      this.backend.use('readSnapshots', function(request, next) {
+        if (isFirstRead) request.snapshots[0].type = 'unregistered';
+        isFirstRead = false;
+        next();
+      });
+      var doc = this.backend.connect().get('dogs', 'fido').on('error', done);
+      var doc2 = this.backend.connect().get('dogs', 'fido').on('error', done);
+      doc.create({age: 3}, function(err) {
+        if (err) return done(err);
+        doc2.subscribe(function(err) {
+          expect(err.code).equal('ERR_DOC_TYPE_NOT_RECOGNIZED');
+        });
+        doc2.unsubscribe();
+        doc2.subscribe();
+        doc2.whenNothingPending(function() {
+          expect(doc2.wantSubscribe).equal(true);
+          expect(doc2.subscribed).equal(true);
+          done();
         });
       });
     });

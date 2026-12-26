@@ -215,6 +215,11 @@ class Doc<T = any> {
    * @param newType OT type provided by the ottypes library or its name or uri
    */
   _setType(newType: Type | string | null | undefined) {
+    // Throw here, because all usage of _setType should either check the type
+    // first or be wrapped with a try/catch
+    var typeError = checkType(newType);
+    if (typeError) throw typeError;
+
     if (typeof newType === 'string') {
       newType = types.map[newType];
     }
@@ -225,9 +230,6 @@ class Doc<T = any> {
       this.type = newType;
       // If we removed the type from the object, also remove its data
       this._setData(undefined);
-    } else {
-      var err = new ShareDBError(ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED, 'Missing type ' + newType);
-      return this.emit('error', err);
     }
   }
 
@@ -289,8 +291,11 @@ class Doc<T = any> {
     // circumstance should we ever set the current version backward
     if (this.version! > snapshot.v) return callback && callback();
 
-    this.version = snapshot.v;
     var type = (snapshot.type === undefined) ? types.defaultType : snapshot.type;
+    var typeError = checkType(type);
+    if (typeError) return util.callbackOrEmit(this, typeError, callback);
+
+    this.version = snapshot.v;
     this._setType(type);
     this._setData(
       (this.type && (this.type as Type).deserialize) ?
@@ -354,7 +359,7 @@ class Doc<T = any> {
   }
 
   _handleFetch(error: ShareDBError | null, snapshot?: SnapshotData) {
-    var callbacks = this.pendingFetch;
+    var callbacks = this.pendingFetch.filter(util.truthy);
     this.pendingFetch = [];
     var callback = this.inflightFetch.shift();
     if (callback) callbacks.unshift(callback);
@@ -371,7 +376,7 @@ class Doc<T = any> {
   _handleSubscribe(error?: ShareDBError | null, snapshot?: SnapshotData) {
     var request = this.inflightSubscribe!;
     this.inflightSubscribe = null;
-    var callbacks = this.pendingFetch;
+    var callbacks = this.pendingFetch.filter(util.truthy);
     this.pendingFetch = [];
     if (request.callback) callbacks.push(request.callback);
     var callback: Callback | undefined;
@@ -382,10 +387,22 @@ class Doc<T = any> {
     }
     if (error) return this._emitResponseError(error, callback);
     this.subscribed = request.wantSubscribe;
-    if (this.subscribed) this.ingestSnapshot(snapshot as IngestibleSnapshot<T>, callback);
+    if (this.subscribed) this._ingestSubscribeSnapshot(snapshot as IngestibleSnapshot<T>, callback);
     else if (callback) callback();
     this._emitNothingPending();
     this._flushSubscribe();
+  }
+
+  _ingestSubscribeSnapshot(snapshot: IngestibleSnapshot<T>, callback: Callback | undefined) {
+    var doc = this;
+    this.ingestSnapshot(snapshot, function(error) {
+      // We can't apply ops to a doc without its type, so tell the server to stop
+      // sending them. If any requests are pending, the first is an unsubscribe,
+      // so that will do it for us
+      var typeIsMissing = error && error.code === ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED;
+      if (typeIsMissing && !doc.pendingSubscribe.length) doc._queueSubscribe(false, undefined);
+      util.callbackOrEmit(doc, error, callback);
+    });
   }
 
   _handleOp(err: ShareDBError | null, message: OpMessage) {
@@ -946,6 +963,8 @@ class Doc<T = any> {
       var err = new ShareDBError(ERROR_CODE.ERR_DOC_ALREADY_CREATED, 'Document already exists');
       return util.callbackOrEmit(this, err, callback);
     }
+    var typeError = checkType(type);
+    if (typeError) return util.callbackOrEmit(this, typeError, callback);
     var op = {create: {type: type, data: data}};
     var source = options && options.source;
     this._submit(op, source, callback);
@@ -1191,6 +1210,11 @@ function combineCallbacks(callbacks: Array<Callback | null | undefined>) {
   };
 }
 
+// Returns an error if the type isn't registered. The type of an uncreated doc is null.
+function checkType(type: Type | string | null | undefined) {
+  if (type === null || (typeof type === 'string' ? types.map[type] : type)) return;
+  return new ShareDBError(ERROR_CODE.ERR_DOC_TYPE_NOT_RECOGNIZED, 'Missing type ' + type);
+}
 
 // Helper function to set op to contain a no-op.
 function setNoOp(op: AnyOp) {

@@ -1255,6 +1255,64 @@ describe('Doc', function() {
     });
   });
 
+  describe('unregistered type', function() {
+    var expectedError = {
+      code: 'ERR_DOC_TYPE_NOT_RECOGNIZED',
+      message: 'Missing type unregistered'
+    };
+    var doc;
+
+    beforeEach(function() {
+      doc = this.connection.get('dogs', 'scooby');
+    });
+
+    it('calls back create() with an error', function(done) {
+      doc.on('error', done);
+      doc.create({name: 'Scooby'}, 'unregistered', function(error) {
+        expect(error).to.include(expectedError);
+        done();
+      });
+    });
+
+    it('does not discard pending ops when create() fails', function(done) {
+      doc.create({name: 'Scooby'}, errorHandler(done));
+      doc.del(done);
+      doc.create({name: 'Scrappy'}, 'unregistered', function(error) {
+        expect(error).to.include(expectedError);
+      });
+    });
+
+    it('calls back ingestSnapshot() with an error before changing the doc', function(done) {
+      doc.on('error', done);
+      doc.ingestSnapshot({v: 1, type: 'unregistered', data: {name: 'Scooby'}}, function(error) {
+        expect(error).to.include(expectedError);
+        expect(doc.version).to.equal(null);
+        expect(doc.data).to.equal(undefined);
+        done();
+      });
+    });
+
+    it('emits an error for a create op from the server', function(done) {
+      var connection = this.connection;
+      doc.on('error', function(error) {
+        expect(error).to.include(expectedError);
+        done();
+      });
+      doc.fetch(function(error) {
+        if (error) return done(error);
+        connection.handleMessage({
+          a: 'op',
+          c: doc.collection,
+          d: doc.id,
+          v: 0,
+          src: 'other',
+          seq: 1,
+          create: {type: 'unregistered', data: {name: 'Scooby'}}
+        });
+      });
+    });
+  });
+
   describe('toSnapshot', function() {
     var doc;
     beforeEach(function(done) {
