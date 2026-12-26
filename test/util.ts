@@ -1,4 +1,5 @@
 import sinon = require('sinon');
+import {expect} from 'chai';
 
 export function sortById(docs) {
   return docs.slice().sort(function(a, b) {
@@ -63,5 +64,41 @@ export function callAfter(calls, callback) {
 export function errorHandler(callback) {
   return function(error) {
     if (error) callback(error);
+  };
+}
+
+export function closeConnection(connection, callback) {
+  connection.agent.stream.once('end', callback);
+  connection.close();
+}
+
+/**
+ * Close a connection, and check that it didn't broadcast a leave. Presence submitted afterwards by
+ * another client shows that a leave would have arrived by then.
+ */
+export function expectNoLeaveOnClose(backend, connection, otherLocalPresence, callback) {
+  var receivedIds: string[] = [];
+  backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
+    receivedIds.push(context.presence.id);
+    next();
+  });
+  closeConnection(connection, function() {
+    otherLocalPresence.submit({index: 1}, function(error) {
+      if (error) return callback(error);
+      expect(receivedIds).to.eql([otherLocalPresence.presenceId]);
+      callback();
+    });
+  });
+}
+
+/** Wrap an async step to check how many pub/sub streams it opens, or closes if `change` is negative */
+export function changesStreamsCount(backend, change, step) {
+  return function(next) {
+    var streamsCount = backend.pubsub.streamsCount;
+    step(function(error) {
+      if (error) return next(error);
+      expect(backend.pubsub.streamsCount - streamsCount).to.equal(change);
+      next();
+    });
   };
 }

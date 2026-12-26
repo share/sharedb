@@ -1,4 +1,5 @@
 import Backend = require('../../../lib/backend');
+import DocPresenceEmitter = require('../../../lib/client/presence/doc-presence-emitter');
 import {errorHandler} from '../../util';
 import {expect} from 'chai';
 
@@ -13,7 +14,7 @@ describe('DocPresenceEmitter', function() {
     connection = backend.connect();
     doc = connection.get('books', 'northern-lights');
     doc.create({title: 'Northern Lights'}, done);
-    emitter = connection._docPresenceEmitter;
+    emitter = new DocPresenceEmitter();
   });
 
   it('listens to an op event', function(done) {

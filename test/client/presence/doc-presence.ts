@@ -3,7 +3,7 @@ import {expect} from 'chai';
 import async = require('async');
 import types = require('../../../lib/types');
 import presenceTestType = require('./presence-test-type');
-import {errorHandler} from '../../util';
+import {changesStreamsCount, errorHandler, expectNoLeaveOnClose} from '../../util';
 import PresencePauser = require('./presence-pauser');
 import sinon = require('sinon');
 import {ACTIONS} from '../../../lib/message-actions';
@@ -11,6 +11,9 @@ import ShareDBError = require('../../../lib/error');
 types.register(presenceTestType.type);
 
 describe('DocPresence', function() {
+  var DOC_VERSION_STREAM = 1;
+  var PRESENCE_STREAM = 1;
+
   var backend;
   var connection1;
   var connection2;
@@ -639,6 +642,7 @@ describe('DocPresence', function() {
 
   it('rejects presence whose version is ahead of the doc', function(done) {
     var localPresence1 = presence1.create('presence-1');
+    var localPresence2 = presence2.create('presence-2');
     presence2.on('receive', function() {
       done(new Error('Should not broadcast presence from the future'));
     });
@@ -648,7 +652,6 @@ describe('DocPresence', function() {
       function(next) {
         localPresence1.on('error', function(error) {
           expect(error.code).to.equal('ERR_OP_VERSION_NEWER_THAN_CURRENT_SNAPSHOT');
-          expect(connection1.agent.presenceRequests[presence1.channel]['presence-1'].p).to.be.null;
           next();
         });
 
@@ -657,7 +660,8 @@ describe('DocPresence', function() {
         message.v = doc1.version + 1;
         message.t = presenceTestType.type.uri;
         connection1.send(message);
-      }
+      },
+      expectNoLeaveOnClose.bind(null, backend, connection1, localPresence2)
     ], done);
   });
 
@@ -768,7 +772,11 @@ describe('DocPresence', function() {
 
   it('clamps a leave ahead of the doc to the doc version', function(done) {
     var localPresence1 = presence1.create('presence-1');
+    var leaveVersion;
     localPresence1.on('error', done);
+    connection2.on('receive', function(request) {
+      if (request.data.a === ACTIONS.presence) leaveVersion = request.data.v;
+    });
     sinon.spy(doc2, 'fetch');
 
     async.series([
@@ -777,7 +785,7 @@ describe('DocPresence', function() {
         presence2.once('receive', function(id, presence) {
           expect(id).to.equal('presence-1');
           expect(presence).to.be.null;
-          expect(connection1.agent.presenceRequests[presence1.channel]['presence-1'].v).to.equal(doc1.version);
+          expect(leaveVersion).to.equal(doc1.version);
           expect(doc2.fetch).not.to.have.been.called;
           next();
         });
@@ -837,15 +845,15 @@ describe('DocPresence', function() {
         });
       },
       function(next) {
-        doc1.submitOp({index: 5, value: 'ern'}, errorHandler(done));
-        doc2.once('op', function() {
-          next();
-        });
+        backend.suppressPublish = true;
+        doc1.submitOp({index: 5, value: 'ern'}, next);
       },
+      doc2.fetch.bind(doc2),
       function(next) {
-        connection1.agent.latestDocVersions.books['northern-lights'] = 1;
+        sinon.spy(backend.db, 'getSnapshot');
         localPresence1.submit({index: 12}, errorHandler(done));
         presence2.once('receive', function(id, presence) {
+          expect(backend.db.getSnapshot).to.have.been.called;
           expect(doc2.version).to.eql(2);
           expect(presence).to.eql({index: 12});
           next();
@@ -866,20 +874,15 @@ describe('DocPresence', function() {
         });
       },
       function(next) {
-        doc1.submitOp({index: 5, value: 'ern'}, errorHandler(done));
-        doc2.once('op', function() {
-          next();
-        });
+        backend.suppressPublish = true;
+        doc1.submitOp({index: 5, value: 'ern'}, next);
       },
+      doc2.fetch.bind(doc2),
+      doc2.submitOp.bind(doc2, {index: 0, value: 'The '}),
       function(next) {
-        doc2.submitOp({index: 0, value: 'The '}, errorHandler(done));
-        doc1.once('op', function() {
-          next();
-        });
-      },
-      function(next) {
-        connection1.agent.latestDocVersions.books['northern-lights'] = 1;
+        sinon.spy(backend.db, 'getSnapshot');
         presence2.once('receive', function(id, presence) {
+          expect(backend.db.getSnapshot).to.have.been.called;
           expect(presence).to.eql({index: 16});
           next();
         });
@@ -1372,17 +1375,24 @@ describe('DocPresence', function() {
 
   it('does not keep presence when fetching its doc version fails', function(done) {
     var localPresence1 = presence1.create('presence-1');
+    var localPresence2 = presence2.create('presence-2');
+    var agent1 = connection1.agent;
 
     backend.use(backend.MIDDLEWARE_ACTIONS.readSnapshots, function(context, next) {
-      next(new Error('denied'));
+      if (context.agent === agent1) return next(new Error('denied'));
+      next();
     });
 
-    localPresence1.submit({index: 1}, function(error) {
-      expect(error.message).to.contain('denied');
-      expect(connection1.agent.presenceRequests).to.be.empty;
-      expect(connection1.agent._pendingPresenceBroadcasts).to.be.empty;
-      done();
-    });
+    async.series([
+      function(next) {
+        localPresence1.submit({index: 1}, function(error) {
+          expect(error.message).to.contain('denied');
+          expect(agent1._pendingPresenceBroadcasts).to.be.empty;
+          next();
+        });
+      },
+      expectNoLeaveOnClose.bind(null, backend, connection1, localPresence2)
+    ], done);
   });
 
   it('errors when trying to submit presence on a type that does not support it', function(done) {
@@ -1692,19 +1702,19 @@ describe('DocPresence', function() {
 
     async.series([
       presence1.subscribe.bind(presence1),
+      presence2.subscribe.bind(presence2),
       doc1.unsubscribe.bind(doc1),
       doc2.del.bind(doc2),
-      localPresence1.submit.bind(localPresence1, {index: 1}),
-      function(next) {
-        expect(connection1.agent.presenceRequests['books.northern-lights']['presence-1'].p).to.be.null;
-        expect(connection1.agent.latestDocVersionStreams).not.to.be.empty;
-        presence1.unsubscribe(next);
-      },
-      function(next) {
-        expect(connection1.agent.latestDocVersions).to.be.empty;
-        expect(connection1.agent.latestDocVersionStreams).to.be.empty;
-        next();
-      }
+      changesStreamsCount(backend, DOC_VERSION_STREAM, function(next) {
+        localPresence1.submit({index: 1}, errorHandler(done));
+        presence2.once('receive', function(id, presence) {
+          expect(id).to.equal('presence-1');
+          expect(presence).to.be.null;
+          next();
+        });
+      }),
+      changesStreamsCount(backend, -(PRESENCE_STREAM + DOC_VERSION_STREAM), presence1.unsubscribe.bind(presence1)),
+      changesStreamsCount(backend, DOC_VERSION_STREAM, localPresence1.submit.bind(localPresence1, {index: 1}))
     ], done);
   });
 
@@ -1717,22 +1727,20 @@ describe('DocPresence', function() {
       presence2.subscribe.bind(presence2),
       doc1.unsubscribe.bind(doc1),
       doc2.submitOp.bind(doc2, {index: 5, value: 'ern'}),
-      function(next) {
+      changesStreamsCount(backend, DOC_VERSION_STREAM, function(next) {
         localPresence1.submit({badProp: 'foo'}, function(error) {
           expect(error.code).to.equal('ERR_PRESENCE_TRANSFORM_FAILED');
-          expect(connection1.agent.latestDocVersionStreams).not.to.be.empty;
-          presence1.unsubscribe(next);
+          next();
         });
-      },
-      function(next) {
-        expect(connection1.agent.latestDocVersions).to.be.empty;
-        expect(connection1.agent.latestDocVersionStreams).to.be.empty;
+      }),
+      changesStreamsCount(backend, -(PRESENCE_STREAM + DOC_VERSION_STREAM), presence1.unsubscribe.bind(presence1)),
+      changesStreamsCount(backend, DOC_VERSION_STREAM, function(next) {
         localPresence2.submit({index: 2}, errorHandler(done));
         presence2.once('receive', function(id) {
           expect(id).to.equal('presence-2');
           next();
         });
-      }
+      })
     ], done);
   });
 
@@ -1851,10 +1859,12 @@ describe('DocPresence', function() {
     var localPresence1 = presence1.create('presence-1');
     var localPresence2 = presence1.create('presence-2');
     var releaseDocVersion;
+    var streamsCount;
 
     async.series([
       presence2.subscribe.bind(presence2),
       function(next) {
+        streamsCount = backend.pubsub.streamsCount;
         backend.use(backend.MIDDLEWARE_ACTIONS.readSnapshots, function(context, callback) {
           if (releaseDocVersion || context.agent !== connection1.agent) return callback();
           releaseDocVersion = callback;
@@ -1873,19 +1883,18 @@ describe('DocPresence', function() {
       function(next) {
         connection1.once('receive', function(request) {
           expect(request.data).to.include({id: 'presence-1', pv: 0});
-          expect(connection1.agent.latestDocVersions).to.be.empty;
-          expect(connection1.agent.latestDocVersionStreams).to.be.empty;
+          expect(backend.pubsub.streamsCount).to.equal(streamsCount);
           next();
         });
         releaseDocVersion();
       },
-      function(next) {
+      changesStreamsCount(backend, DOC_VERSION_STREAM, function(next) {
         localPresence2.submit({index: 2}, errorHandler(done));
         presence2.once('receive', function(id) {
           expect(id).to.equal('presence-2');
           next();
         });
-      },
+      }),
       function(next) {
         expect(presence2.remotePresences).to.have.all.keys('presence-2');
         next();
@@ -1953,12 +1962,12 @@ describe('DocPresence', function() {
   });
 
   it('does not trigger EventEmitter memory leak warnings', function() {
+    sinon.spy(process, 'emitWarning');
+
     for (var i = 0; i < 100; i++) {
       presence1.create();
     }
 
-    expect(doc1._events.op.warned).not.to.be.ok;
-    var emitter = connection1._docPresenceEmitter._emitters[doc1.collection][doc1.id];
-    expect(emitter._events.op.warned).not.to.be.ok;
+    expect(process.emitWarning).not.to.have.been.called;
   });
 });

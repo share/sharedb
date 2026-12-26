@@ -6,6 +6,8 @@ import sinon = require('sinon');
 import async = require('async');
 import {type as json0v2} from 'ot-json0-v2';
 import types = require('../../lib/types');
+import {ACTIONS} from '../../lib/message-actions';
+import {errorHandler} from '../util';
 import {clone} from '../../lib/util';
 
 describe('SnapshotVersionRequest', function() {
@@ -208,29 +210,6 @@ describe('SnapshotVersionRequest', function() {
       expect(connection.hasPending()).to.equal(true);
     });
 
-    it('deletes the request from the connection', function(done) {
-      var connection = backend.connect();
-
-      connection.fetchSnapshot('books', 'don-quixote', function(error) {
-        if (error) return done(error);
-        expect(connection._snapshotRequests).to.eql({});
-        done();
-      });
-
-      expect(connection._snapshotRequests).to.not.eql({});
-    });
-
-    it('emits a ready event when done', function(done) {
-      var connection = backend.connect();
-
-      connection.fetchSnapshot('books', 'don-quixote', function(error) {
-        if (error) return done(error);
-      });
-
-      var snapshotRequest = connection._snapshotRequests[1];
-      snapshotRequest.on('ready', done);
-    });
-
     it('fires the connection.whenNothingPending', function(done) {
       var connection = backend.connect();
       var snapshotFetched = false;
@@ -272,27 +251,20 @@ describe('SnapshotVersionRequest', function() {
       connection.fetchSnapshot('books', 'don-quixote', done);
     });
 
-    it('cannot send the same request twice over a connection', function(done) {
+    it('does not resend a request made while the connection is sending pending ops', function(done) {
       var connection = backend.connect();
+      var requestCount = 0;
 
-      // Here we hook into the middleware to make sure that we get the following flow:
-      // - Attempt to fetch a snapshot
-      // - The snapshot request is temporarily stored on the Connection
-      // - Snapshot is about to be returned (ie the request was already successfully sent)
-      // - We attempt to resend the request again
-      // - The done callback is call just once, because the second request does not get sent
-      //   (if the done callback is called twice, then mocha will complain)
-      var hasResent = false;
-      backend.use(backend.MIDDLEWARE_ACTIONS.readSnapshots, function(request, callback) {
-        if (!hasResent) {
-          connection._snapshotRequests[1]._onConnectionStateChanged();
-          hasResent = true;
-        }
-
-        callback();
+      connection.get('books', 'emma').create({title: 'Emma'}, errorHandler(done));
+      connection.on('send', function(message) {
+        if (message.a === ACTIONS.snapshotFetch) requestCount++;
+        if (message.a !== ACTIONS.op) return;
+        connection.fetchSnapshot('books', 'don-quixote', function(error) {
+          if (error) return done(error);
+          expect(requestCount).to.equal(1);
+          done();
+        });
       });
-
-      connection.fetchSnapshot('books', 'don-quixote', done);
     });
 
     describe('readSnapshots middleware', function() {

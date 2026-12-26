@@ -3,8 +3,9 @@ import logger = require('../../../lib/logger');
 import PresencePauser = require('./presence-pauser');
 import {expect} from 'chai';
 import async = require('async');
-import {errorHandler} from '../../util';
+import {errorHandler, expectNoLeaveOnClose} from '../../util';
 import sinon = require('sinon');
+import {ACTIONS} from '../../../lib/message-actions';
 
 describe('Presence', function() {
   var backend;
@@ -43,6 +44,21 @@ describe('Presence', function() {
     connection2.close();
     backend.close(done);
   });
+
+  function rejectPresenceSubscribes() {
+    backend.use(backend.MIDDLEWARE_ACTIONS.receive, function(context, next) {
+      if (context.data.a === ACTIONS.presenceSubscribe) return next(new Error('bad'));
+      next();
+    });
+  }
+
+  function recordSubscribeRequests(connection) {
+    var requests: any[] = [];
+    connection.on('send', function(message) {
+      if (message.a === ACTIONS.presenceSubscribe) requests.push(message);
+    });
+    return requests;
+  }
 
   it('can subscribe to updates from other clients', function(done) {
     var localPresence1 = presence1.create('presence-1');
@@ -290,7 +306,7 @@ describe('Presence', function() {
       function(next) {
         expect(presence1.localPresences).to.eql({});
         expect(presence2.remotePresences).to.eql({});
-        expect(connection1._presences).to.eql({});
+        expect(connection1.getPresence('test-channel')).not.to.equal(presence1);
         next();
       }
     ], done);
@@ -430,19 +446,20 @@ describe('Presence', function() {
   });
 
   it('does not send another subscribe request if already subscribed', function(done) {
-    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+    var subscribeRequests = recordSubscribeRequests(connection1);
     async.series([
       presence1.subscribe.bind(presence1),
       presence1.subscribe.bind(presence1),
       function(next) {
-        expect(sendPresenceAction).to.have.been.calledOnce;
+        presence1.subscribe();
+        expect(subscribeRequests).to.have.length(1);
         next();
       }
     ], done);
   });
 
   it('only subscribes once when calling multiple in parallel', function(done) {
-    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+    var subscribeRequests = recordSubscribeRequests(connection1);
     async.series([
       function(next) {
         async.parallel([
@@ -451,19 +468,19 @@ describe('Presence', function() {
         ], next);
       },
       function(next) {
-        expect(sendPresenceAction).to.have.been.calledOnce;
+        expect(subscribeRequests).to.have.length(1);
         next();
       }
     ], done);
   });
 
   it('subscribes once when calling again after no callback', function(done) {
-    var sendPresenceAction = sinon.spy(connection1, '_sendPresenceAction');
+    var subscribeRequests = recordSubscribeRequests(connection1);
     presence1.subscribe(); // no callback
     async.series([
       presence1.subscribe.bind(presence1),
       function(next) {
-        expect(sendPresenceAction).to.have.been.calledOnce;
+        expect(subscribeRequests).to.have.length(1);
         next();
       }
     ], done);
@@ -603,24 +620,21 @@ describe('Presence', function() {
   });
 
   it('emits an error when trying to broadcast all presence with an error', function(done) {
-    presence1.once('error', function() {
+    presence1.once('error', function(error) {
+      expect(error.message).to.equal('bad');
       done();
     });
 
-    presence1._broadcastAllLocalPresence(new Error('bad'));
+    connection1.handleMessage({a: ACTIONS.presenceRequest, ch: 'test-channel', error: {message: 'bad'}});
   });
 
   it('emits a subscribe error on reconnection', function(done) {
     async.series([
       presence1.subscribe.bind(presence1),
       function(next) {
-        var handleSubscribe = presence1._handleSubscribe;
-        sinon.stub(presence1, '_handleSubscribe').callsFake(function(error, seq) {
-          error = new Error('bad');
-          handleSubscribe.apply(presence1, [error, seq]);
-        });
-
-        presence1.once('error', function() {
+        rejectPresenceSubscribes();
+        presence1.once('error', function(error) {
+          expect(error.message).to.equal('bad');
           next();
         });
 
@@ -635,17 +649,14 @@ describe('Presence', function() {
     async.series([
       presence1.subscribe.bind(presence1),
       function(next) {
-        var handleSubscribe = presence1._handleSubscribe;
-        sinon.stub(presence1, '_handleSubscribe').callsFake(function(error, seq) {
-          error = new Error('bad');
-          handleSubscribe.apply(presence1, [error, seq]);
-        });
-
-        presence1.once('error', function() {
+        rejectPresenceSubscribes();
+        presence1.once('error', function(error) {
+          expect(error.message).to.equal('bad');
           next();
         });
 
         connection1._setState('disconnected');
+        presence1.unsubscribe();
         presence1.subscribe();
         connection1._setState('connecting');
         connection1._setState('connected');
@@ -717,7 +728,7 @@ describe('Presence', function() {
       presence1.destroy.bind(presence1),
       presence1.subscribe.bind(presence1),
       function(next) {
-        expect(connection1._presences[presence1.channel]).to.equal(presence1);
+        expect(connection1.getPresence('test-channel')).to.equal(presence1);
         next();
       }
     ], done);
@@ -1224,7 +1235,7 @@ describe('Presence', function() {
 
   it('does not broadcast a null presence again when disconnecting after unsubscribing', function(done) {
     var localPresence1 = presence1.create('presence-1');
-    var agent1 = connection1.agent;
+    var localPresence2 = presence2.create('presence-2');
     async.series([
       presence1.subscribe.bind(presence1),
       presence2.subscribe.bind(presence2),
@@ -1240,15 +1251,7 @@ describe('Presence', function() {
         });
         presence1.unsubscribe(errorHandler(done));
       },
-      function(next) {
-        sinon.spy(agent1, '_broadcastPresence');
-        agent1.stream.once('end', next);
-        connection1.close();
-      },
-      function(next) {
-        expect(agent1._broadcastPresence).not.to.have.been.called;
-        next();
-      }
+      expectNoLeaveOnClose.bind(null, backend, connection1, localPresence2)
     ], done);
   });
 
@@ -1275,22 +1278,31 @@ describe('Presence', function() {
         async.series([
           presence2.subscribe.bind(presence2),
           function(next) {
-            presence2.on('receive', function(id, value) {
+            presence2.once('receive', function(id, value) {
               expect(value).to.eql({index: 6});
-              expect(connection1.agent.presenceRequests['test-channel']['presence-1'].p).to.eql({index: 6});
               next();
             });
             localPresence1.submit({index: 5}, errorHandler(done));
+          },
+          function(next) {
+            presence2.once('receive', function(id, value) {
+              expect(id).to.equal('presence-1');
+              expect(value).to.be.null;
+              next();
+            });
+            connection1.close();
           }
         ], done);
       });
 
       it('can cancel a presence broadcast by erroring', function(done) {
         backend.use(backend.MIDDLEWARE_ACTIONS.receivePresence, function(context, next) {
-          next(new Error('bad!'));
+          if (context.presence.id === 'presence-1' && context.presence.p) return next(new Error('bad!'));
+          next();
         });
 
         var localPresence1 = presence1.create('presence-1');
+        var localPresence2 = presence2.create('presence-2');
 
         async.series([
           presence2.subscribe.bind(presence2),
@@ -1300,11 +1312,11 @@ describe('Presence', function() {
             });
             localPresence1.submit({index: 5}, function(error) {
               expect(error.message).to.contain('bad!');
-              expect(connection1.agent.presenceRequests['test-channel']).not.to.be.ok;
               expect(connection1.agent._pendingPresenceBroadcasts).to.be.empty;
               next();
             });
-          }
+          },
+          expectNoLeaveOnClose.bind(null, backend, connection1, localPresence2)
         ], done);
       });
 
