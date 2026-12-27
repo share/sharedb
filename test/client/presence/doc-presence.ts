@@ -1952,6 +1952,29 @@ describe('DocPresence', function() {
     ], done);
   });
 
+  it('keeps the doc version stream while another presence on the doc is live after a leave', function(done) {
+    var localPresenceA = presence1.create('presence-a');
+    var localPresenceB = presence1.create('presence-b');
+
+    async.series([
+      localPresenceA.submit.bind(localPresenceA, {index: 1}),
+      localPresenceB.submit.bind(localPresenceB, {index: 2}),
+      function(next) {
+        expect(connection1.agent.latestDocVersionStreams).not.to.be.empty;
+        localPresenceA.submit(null, next);
+      },
+      function(next) {
+        expect(connection1.agent.latestDocVersionStreams).not.to.be.empty;
+        localPresenceB.submit(null, next);
+      },
+      function(next) {
+        expect(connection1.agent.latestDocVersions).to.be.empty;
+        expect(connection1.agent.latestDocVersionStreams).to.be.empty;
+        next();
+      }
+    ], done);
+  });
+
   it('does not trigger EventEmitter memory leak warnings', function() {
     for (var i = 0; i < 100; i++) {
       presence1.create();

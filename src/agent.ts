@@ -60,6 +60,7 @@ interface PendingPresenceBroadcast {
   pv: number;
   retracted: boolean;
   superseded: boolean;
+  presence: PresenceMessage;
 }
 
 /**
@@ -329,7 +330,7 @@ class Agent<TCustom = any> {
     for (var id in requests) {
       var request = requests[id];
       var alreadyLeft = request.p === null;
-      if (alreadyLeft) this._unsubscribeDocVersion(request.c, request.d, function() {});
+      if (alreadyLeft) this._releaseDocVersion(request, function() {});
       else this._broadcastLeave(request);
     }
     delete this.presenceRequests[channel];
@@ -913,23 +914,26 @@ class Agent<TCustom = any> {
     };
     var start = Date.now();
 
-    var subscriptionUpdater = leaving ?
-      this._unsubscribeDocVersion.bind(this) :
-      this._subscribeDocVersion.bind(this);
-
-    subscriptionUpdater(presence.c, presence.d, function(error) {
+    // A leave releases the doc version only once it has settled, and only if no
+    // other presence on the doc still needs it
+    var subscribed: RejectionCallback = function(error) {
       if (error) {
         agent._removePendingPresenceBroadcast(pendingBroadcast);
         return callback(error);
       }
       backend.trigger(backend.MIDDLEWARE_ACTIONS.receivePresence, agent, context, function(error) {
         agent._removePendingPresenceBroadcast(pendingBroadcast);
-        if (error) return callback(error);
+        if (error) {
+          if (!leaving) return callback(error);
+          return agent._releaseDocVersion(presence, function() {
+            callback(error);
+          });
+        }
         for (var i = 0; i < supersededBroadcasts.length; i++) {
           supersededBroadcasts[i].superseded = true;
         }
         if (pendingBroadcast.superseded && !leaving) {
-          return agent._unsubscribeDocVersion(presence.c, presence.d, function() {
+          return agent._releaseDocVersion(presence, function() {
             callback(null, presence);
           });
         }
@@ -950,19 +954,32 @@ class Agent<TCustom = any> {
           function(error, transformedPresence) {
             if (error) {
               agent._withdrawPresenceRequest(requests, presence, previousRequest);
-              return callback(error);
+              if (!leaving) return callback(error);
+              return agent._releaseDocVersion(presence, function() {
+                callback(error);
+              });
             }
             var replaced = util.dig(agent.presenceRequests, presence.ch, presence.id) !== presence;
             if (replaced && !leaving) return callback(null, transformedPresence);
             var channel = agent._getPresenceChannel(transformedPresence!.ch);
             agent.backend.pubsub.publish([channel], transformedPresence!, function(error) {
-              if (error) return callback(error);
-              backend.emit('timing', 'presence.broadcast', Date.now() - start, context);
-              callback(null, transformedPresence);
+              if (!leaving) {
+                if (error) return callback(error);
+                backend.emit('timing', 'presence.broadcast', Date.now() - start, context);
+                return callback(null, transformedPresence);
+              }
+              agent._releaseDocVersion(presence, function() {
+                if (error) return callback(error);
+                backend.emit('timing', 'presence.broadcast', Date.now() - start, context);
+                callback(null, transformedPresence);
+              });
             });
           });
       });
-    });
+    };
+
+    if (leaving) subscribed();
+    else this._subscribeDocVersion(presence.c, presence.d, subscribed);
   }
 
   _withdrawPresenceRequest(
@@ -976,7 +993,14 @@ class Agent<TCustom = any> {
   }
 
   _addPendingPresenceBroadcast(presence: PresenceMessage) {
-    var broadcast = {channel: presence.ch, id: presence.id, pv: presence.pv, retracted: false, superseded: false};
+    var broadcast = {
+      channel: presence.ch,
+      id: presence.id,
+      pv: presence.pv,
+      retracted: false,
+      superseded: false,
+      presence: presence
+    };
     this._pendingPresenceBroadcasts.push(broadcast);
     return broadcast;
   }
@@ -1026,6 +1050,26 @@ class Agent<TCustom = any> {
     if (stream) stream.destroy();
     util.digAndRemove(this.latestDocVersions, collection, id);
     util.nextTick(callback);
+  }
+
+  _releaseDocVersion(presence: PresenceMessage, callback: RejectionCallback) {
+    if (util.dig(this.latestDocVersions, presence.c, presence.d) === undefined) return callback();
+
+    var pendingBroadcasts = this._pendingPresenceBroadcasts;
+    for (var i = 0; i < pendingBroadcasts.length; i++) {
+      var pending = pendingBroadcasts[i].presence;
+      if (pending.p !== null && pending.c === presence.c && pending.d === presence.d) return callback();
+    }
+
+    for (var channel in this.presenceRequests) {
+      var requests = this.presenceRequests[channel];
+      for (var id in requests) {
+        var other = requests[id];
+        if (other.p !== null && other.c === presence.c && other.d === presence.d) return callback();
+      }
+    }
+
+    this._unsubscribeDocVersion(presence.c, presence.d, callback);
   }
 
   _createPresence(request: PresenceSubmitRequest): PresenceMessage {
