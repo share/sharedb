@@ -154,6 +154,10 @@ Ops sent to the client do not pass through this action. Read access control also
 
 This action has these additional `context` properties:
 
+`index` -- string
+
+> The name the client is reading through: the [projection]({{ site.baseurl }}{% link projections.md %})'s name if it's reading through a projection, and otherwise the same as `collection`
+
 `collection` -- string
 
 > The collection the snapshots belong to
@@ -177,6 +181,10 @@ An operation is being read for a client, from the database or over [pub/sub]({{ 
 Snapshots sent to the client do not pass through this action. Read access control also needs [`'readSnapshots'`](#readsnapshots) middleware. See [Access control]({{ site.baseurl }}{% link middleware/access-control.md %}).
 
 This action has these additional `context` properties:
+
+`index` -- string
+
+> The name the client is reading through: the [projection]({{ site.baseurl }}{% link projections.md %})'s name if it's reading through a projection, and otherwise the same as `collection`
 
 `collection` -- string
 

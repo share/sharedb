@@ -237,6 +237,7 @@ backend.use('op', (context, callback) => {
     context.action,
     context.agent,
     context.backend,
+    context.index,
     context.collection,
     context.id,
     context.op
@@ -294,6 +295,7 @@ backend.use('readSnapshots', (context, callback) => {
     context.action,
     context.agent,
     context.backend,
+    context.index,
     context.collection,
     context.snapshots,
     context.snapshotType

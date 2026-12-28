@@ -12,8 +12,11 @@ export = ReadSnapshotsRequest;
  * @param {Snapshot[]} snapshots - snapshots being read
  * @param {keyof Backend.prototype.SNAPSHOT_TYPES} snapshotType - the type of snapshot read being
  *   performed
+ * @param {string} index - the name the snapshots are being read through: the projection's name if
+ *   they're being read through a projection, and otherwise the same as `collection`
  */
 class ReadSnapshotsRequest {
+  index: string;
   collection: string;
   snapshots: Snapshot[];
   snapshotType: Backend.middleware.SnapshotType;
@@ -29,7 +32,13 @@ class ReadSnapshotsRequest {
    */
   _idToError: {[docId: string]: string | Error} | null;
 
-  constructor(collection: string, snapshots: Snapshot[], snapshotType: Backend.middleware.SnapshotType) {
+  constructor(
+    collection: string,
+    snapshots: Snapshot[],
+    snapshotType: Backend.middleware.SnapshotType,
+    index: string
+  ) {
+    this.index = index;
     this.collection = collection;
     this.snapshots = snapshots;
     this.snapshotType = snapshotType;

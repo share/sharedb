@@ -1,3 +1,4 @@
+import async = require('async');
 import Backend = require('../lib/backend');
 import {expect} from 'chai';
 import util = require('./util');
@@ -242,6 +243,101 @@ describe('middleware', function() {
       it('calls back with an error that is yielded by ' + bulkMethod, function(done) {
         this.backend.use('readSnapshots', passError);
         this.backend[bulkMethod]({}, 'dogs', ['fido', 'spot'], getErrorTest(done));
+      });
+    });
+  });
+
+  describe('reading through a projection', function() {
+    beforeEach('Add fido to db', function(done) {
+      var backend = this.backend;
+      backend.addProjection('dog_names', 'dogs', {name: true});
+      var reads: string[][] = this.reads = [];
+      ['readSnapshots', 'op'].forEach(function(action) {
+        backend.use(action, function(request, next) {
+          reads.push([request.action, request.index, request.collection]);
+          next();
+        });
+      });
+      var doc = backend.connect().get('dogs', 'fido');
+      async.series([
+        doc.create.bind(doc, {name: 'fido', age: 3}),
+        function(next) {
+          reads.length = 0;
+          next();
+        }
+      ], done);
+    });
+
+    ['dogs', 'dog_names'].forEach(function(index) {
+      var readSnapshot = ['readSnapshots', index, 'dogs'];
+      var readOp = ['op', index, 'dogs'];
+
+      function expectReads(name, expected, read) {
+        it(name + ' on ' + index + ' passes index and collection', function(done) {
+          var reads = this.reads;
+          read(this.backend, this.backend.connect(), function(err) {
+            if (err) return done(err);
+            expect(reads).to.eql(expected);
+            done();
+          });
+        });
+      }
+
+      expectReads('fetch', [readSnapshot], function(_backend, connection, callback) {
+        connection.get(index, 'fido').fetch(callback);
+      });
+
+      expectReads('bulk fetch', [readSnapshot], function(_backend, connection, callback) {
+        connection.startBulk();
+        connection.get(index, 'fido').fetch(callback);
+        connection.endBulk();
+      });
+
+      expectReads('query', [readSnapshot], function(_backend, connection, callback) {
+        connection.createFetchQuery(index, {}, null, callback);
+      });
+
+      expectReads('fetchSnapshot', [readSnapshot], function(_backend, connection, callback) {
+        connection.fetchSnapshot(index, 'fido', 1, callback);
+      });
+
+      expectReads('fetchSnapshotByTimestamp', [readSnapshot], function(_backend, connection, callback) {
+        connection.fetchSnapshotByTimestamp(index, 'fido', Date.now() + 1000, callback);
+      });
+
+      expectReads('getOps', [readOp], function(backend, connection, callback) {
+        backend.getOps(connection.agent, index, 'fido', 0, null, callback);
+      });
+
+      expectReads('getOpsBulk', [readOp], function(backend, connection, callback) {
+        backend.getOpsBulk(connection.agent, index, {fido: 0}, null, callback);
+      });
+
+      expectReads('a published op', [readSnapshot, readOp], function(backend, connection, callback) {
+        var doc = connection.get(index, 'fido');
+        doc.subscribe(function(err) {
+          if (err) return callback(err);
+          doc.once('op', function() {
+            callback();
+          });
+          // Bypass the backend's submit so that only the subscriber reads the op
+          var op = {src: 'other', seq: 1, v: 1, c: 'dogs', d: 'fido', op: [{p: ['name'], od: 'fido', oi: 'rex'}]};
+          backend.pubsub.publish([backend.getDocChannel('dogs', 'fido')], op);
+        });
+      });
+
+      it('a subscribed query on ' + index + ' passes index and collection for an added doc', function(done) {
+        var reads = this.reads;
+        var writer = this.backend.connect().get('dogs', 'spot');
+        var query = this.backend.connect().createSubscribeQuery(index, {}, null, function(err) {
+          if (err) return done(err);
+          reads.length = 0;
+          query.once('insert', function() {
+            expect(reads).to.deep.include(readSnapshot);
+            done();
+          });
+          writer.create({name: 'spot'}, util.errorHandler(done));
+        });
       });
     });
   });

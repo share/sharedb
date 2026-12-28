@@ -348,7 +348,9 @@ class Backend {
         if (err) return callback(err);
         backend.trigger(backend.MIDDLEWARE_ACTIONS.afterWrite, agent, request, function(err) {
           if (err) return callback(err);
-          backend._sanitizeOps(agent, request.projection, request.collection, id, request.ops, function(err) {
+          var index = request.index;
+          var projection = request.projection;
+          backend._sanitizeOps(agent, index, projection, request.collection, id, request.ops, function(err) {
             if (err) return callback(err);
             backend.emit('timing', 'submit.total', Date.now() - request.start, request);
             callback(err, request.ops);
@@ -361,11 +363,12 @@ class Backend {
   sanitizeOp(agent: Agent, index: string, id: string, op: CommittedOp, callback: RejectionCallback) {
     var projection = this.projections[index];
     var collection = (projection) ? projection.target : index;
-    this._sanitizeOp(agent, projection, collection, id, op, callback);
+    this._sanitizeOp(agent, index, projection, collection, id, op, callback);
   }
 
   _sanitizeOp(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | undefined,
     collection: string,
     id: string,
@@ -379,11 +382,12 @@ class Backend {
         return callback(err as Error);
       }
     }
-    this.trigger(this.MIDDLEWARE_ACTIONS.op, agent, {collection: collection, id: id, op: op}, callback);
+    this.trigger(this.MIDDLEWARE_ACTIONS.op, agent, {index: index, collection: collection, id: id, op: op}, callback);
   }
 
   _sanitizeOps(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | undefined,
     collection: string,
     id: string,
@@ -392,7 +396,7 @@ class Backend {
   ) {
     var backend = this;
     async.each(ops, function(op, eachCb) {
-      backend._sanitizeOp(agent, projection, collection, id, op, function(err) {
+      backend._sanitizeOp(agent, index, projection, collection, id, op, function(err) {
         util.nextTick(eachCb, err);
       });
     }, callback);
@@ -400,6 +404,7 @@ class Backend {
 
   _sanitizeOpsBulk(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | undefined,
     collection: string,
     opsMap: OpsMap,
@@ -407,12 +412,13 @@ class Backend {
   ) {
     var backend = this;
     async.forEachOf(opsMap, function(ops, id, eachCb) {
-      backend._sanitizeOps(agent, projection, collection, id as string, ops, eachCb);
+      backend._sanitizeOps(agent, index, projection, collection, id as string, ops, eachCb);
     }, callback);
   }
 
   _sanitizeSnapshots(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | null | undefined,
     collection: string,
     snapshots: ShareDB.Snapshot[],
@@ -427,7 +433,7 @@ class Backend {
       }
     }
 
-    var request = new ReadSnapshotsRequest(collection, snapshots, snapshotType);
+    var request = new ReadSnapshotsRequest(collection, snapshots, snapshotType, index);
 
     this.trigger(this.MIDDLEWARE_ACTIONS.readSnapshots, agent, request, function(err) {
       if (err) return callback(err);
@@ -459,6 +465,7 @@ class Backend {
 
   _getSanitizedOps(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | undefined,
     collection: string,
     id: string,
@@ -472,7 +479,7 @@ class Backend {
     if (agent) opsOptions.agentCustom = agent.custom;
     backend.db.getOps(collection, id, from, to, opsOptions, function(err, ops) {
       if (err) return callback(err);
-      backend._sanitizeOps(agent, projection, collection, id, ops, function(err) {
+      backend._sanitizeOps(agent, index, projection, collection, id, ops, function(err) {
         if (err) return callback(err);
         callback(null, ops);
       });
@@ -481,6 +488,7 @@ class Backend {
 
   _getSanitizedOpsBulk(
     agent: Agent,
+    index: string,
     projection: ShareDB.ReadonlyProjection | undefined,
     collection: string,
     fromMap: {[id: string]: number | null},
@@ -493,7 +501,7 @@ class Backend {
     if (agent) opsOptions.agentCustom = agent.custom;
     backend.db.getOpsBulk(collection, fromMap, toMap, opsOptions, function(err, opsMap) {
       if (err) return callback(err);
-      backend._sanitizeOpsBulk(agent, projection, collection, opsMap, function(err) {
+      backend._sanitizeOpsBulk(agent, index, projection, collection, opsMap, function(err) {
         if (err) return callback(err);
         callback(null, opsMap);
       });
@@ -547,7 +555,7 @@ class Backend {
       to: to
     };
     var opsOptions = options && options.opsOptions;
-    backend._getSanitizedOps(agent, projection, collection, id, from, to, opsOptions, function(err, ops) {
+    backend._getSanitizedOps(agent, index, projection, collection, id, from, to, opsOptions, function(err, ops) {
       if (err) return callback!(err);
       backend.emit('timing', 'getOps', Date.now() - start, request);
       callback!(null, ops);
@@ -593,11 +601,19 @@ class Backend {
       toMap: toMap
     };
     var opsOptions = options && options.opsOptions;
-    backend._getSanitizedOpsBulk(agent, projection, collection, fromMap, toMap, opsOptions, function(err, opsMap) {
-      if (err) return callback!(err);
-      backend.emit('timing', 'getOpsBulk', Date.now() - start, request);
-      callback!(null, opsMap);
-    });
+    backend._getSanitizedOpsBulk(
+      agent,
+      index,
+      projection,
+      collection,
+      fromMap,
+      toMap,
+      opsOptions,
+      function(err, opsMap) {
+        if (err) return callback!(err);
+        backend.emit('timing', 'getOpsBulk', Date.now() - start, request);
+        callback!(null, opsMap);
+      });
   }
 
   fetch<T = unknown>(
@@ -643,6 +659,7 @@ class Backend {
       var snapshots = [snapshot];
       backend._sanitizeSnapshots(
         agent,
+        index,
         snapshotProjection,
         collection,
         snapshots,
@@ -705,6 +722,7 @@ class Backend {
       var snapshots = backend._getSnapshotsFromMap(ids, snapshotMap);
       backend._sanitizeSnapshots(
         agent,
+        index,
         snapshotProjection,
         collection,
         snapshots,
@@ -790,7 +808,7 @@ class Backend {
           callback!(null, stream, snapshot);
         });
       } else {
-        backend._getSanitizedOps(agent, projection, collection, id, version, null, null, function(err, ops) {
+        backend._getSanitizedOps(agent, index, projection, collection, id, version, null, null, function(err, ops) {
           if (err) {
             stream.destroy();
             return callback!(err);
@@ -880,6 +898,7 @@ class Backend {
         // If a versions map, get ops since requested versions
         backend._getSanitizedOpsBulk(
           agent,
+          index,
           projection,
           collection,
           versions as {[id: string]: number},
@@ -1037,6 +1056,7 @@ class Backend {
         if (err) return callback(err);
         backend._sanitizeSnapshots(
           agent,
+          request.index,
           request.snapshotProjection,
           request.collection,
           snapshots,
@@ -1085,7 +1105,7 @@ class Backend {
       if (error) return callback(error);
       var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byVersion;
-      backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
+      backend._sanitizeSnapshots(agent, index, projection, collection, snapshots, snapshotType, function(error) {
         if (error) return callback(error);
         backend.emit('timing', 'fetchSnapshot', Date.now() - start, request);
         callback(null, snapshot);
@@ -1157,7 +1177,7 @@ class Backend {
       if (error) return callback(error);
       var snapshots = [snapshot!];
       var snapshotType = backend.SNAPSHOT_TYPES.byTimestamp;
-      backend._sanitizeSnapshots(agent, projection, collection, snapshots, snapshotType, function(error) {
+      backend._sanitizeSnapshots(agent, index, projection, collection, snapshots, snapshotType, function(error) {
         if (error) return callback(error);
         backend.emit('timing', 'fetchSnapshot', Date.now() - start, request);
         callback(null, snapshot);
@@ -1413,6 +1433,7 @@ namespace Backend {
     }
 
     export interface OpContext extends BaseContext {
+      index: string;
       collection: string;
       id: string;
       op: any;
@@ -1438,6 +1459,7 @@ namespace Backend {
     }
 
     export interface ReadSnapshotsContext extends BaseContext {
+      index: string;
       collection: string;
       snapshots: Snapshot[];
       snapshotType: SnapshotType;
