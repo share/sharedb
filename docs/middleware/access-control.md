@@ -75,6 +75,6 @@ There is no per-op equivalent of `rejectSnapshotRead()`: rejecting an op fails t
 
 ## Projections
 
-For a [projection]({{ site.baseurl }}{% link projections.md %}), `context.collection` in `'readSnapshots'` and `'op'` is the projection's target collection, and the snapshot or op has already been projected.
+For a [projection]({{ site.baseurl }}{% link projections.md %}), `context.collection` in `'readSnapshots'` and `'op'` is the projection's target collection, and the snapshot or op has already been projected. `context.index` is the projection's name, so a rule can allow reads through a projection that it rejects on the target collection.
 
 A query on a projection can still filter or sort on fields outside it, so which documents it returns can reveal those fields, even though `'readSnapshots'` only sees the projected results. If you rely on a projection to hide fields, restrict which fields a query may filter or sort on in `'query'` middleware.

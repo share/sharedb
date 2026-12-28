@@ -260,6 +260,7 @@ class QueryEmitter {
             var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;
             emitter.backend._sanitizeSnapshots(
               emitter.agent,
+              emitter.index,
               emitter.snapshotProjection,
               emitter.collection,
               snapshots,
@@ -332,6 +333,7 @@ class QueryEmitter {
           var snapshotType = emitter.backend.SNAPSHOT_TYPES.current;
           emitter.backend._sanitizeSnapshots(
             emitter.agent,
+            emitter.index,
             emitter.snapshotProjection,
             emitter.collection,
             snapshots,
