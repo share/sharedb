@@ -158,13 +158,6 @@ class MemoryDB extends DB {
     fields: Readonly<ProjectionFields> | undefined,
     options: any,
     callback: DBQueryCallback
-  ): void;
-  query(
-    collection: string,
-    query: any,
-    fields: Readonly<ProjectionFields> | undefined,
-    options: any,
-    callback: (err: Error | null, ...results: any[]) => void
   ) {
     var includeMetadata = options && options.metadata;
     var db = this;

@@ -24,7 +24,7 @@ class QueryEmitter {
   collection: string;
   fields: Readonly<ProjectionFields> | undefined;
   options: {[key: string]: any};
-  snapshotProjection: ReadonlyProjection | null;
+  snapshotProjection: ReadonlyProjection | null | undefined;
   streams: OpStream[];
   ids: string[];
   extra: unknown;
