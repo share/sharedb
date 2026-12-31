@@ -871,7 +871,7 @@ class Agent<TCustom = any> {
       }
 
       // Reply with any operations that the client is missing.
-      agent._sendOps(collection, id, ops);
+      agent._sendOps(collection, id, ops!);
       callback(null, ack);
     });
   }

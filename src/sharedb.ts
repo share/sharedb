@@ -288,7 +288,10 @@ export type DBQueryMethod = (
   options: any,
   callback: DBQueryCallback
 ) => void;
-export type DBQueryCallback = (err: globalThis.Error | null, snapshots: Snapshot[], extra?: any) => void;
+export type DBQueryCallback = {
+  (err: globalThis.Error, snapshots?: Snapshot[], extra?: any): void;
+  (err: globalThis.Error | null, snapshots: Snapshot[], extra?: any): void;
+};
 
 export interface MilestoneDBEventMap {
   'error': (error: globalThis.Error) => void;

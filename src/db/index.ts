@@ -132,13 +132,6 @@ class DB {
     fields: Readonly<ProjectionFields> | undefined,
     options: any,
     callback: DBQueryCallback
-  ): void;
-  query(
-    collection: string,
-    query: any,
-    fields: Readonly<ProjectionFields> | undefined,
-    options: any,
-    callback: (err: Error | null, ...results: any[]) => void
   ) {
     callback(new ShareDBError(ERROR_CODE.ERR_DATABASE_METHOD_NOT_IMPLEMENTED, 'query DB method unimplemented'));
   }
@@ -148,8 +141,8 @@ class DB {
     this.query(collection, query, fields, options, function(err, snapshots, extra) {
       if (err) return callback(err);
       var ids: string[] = [];
-      for (var i = 0; i < snapshots.length; i++) {
-        ids.push(snapshots[i].id);
+      for (var i = 0; i < snapshots!.length; i++) {
+        ids.push(snapshots![i].id);
       }
       callback(null, ids, extra);
     });

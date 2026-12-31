@@ -330,14 +330,18 @@ class Backend {
     id: string,
     op: ShareDB.CreateOp | ShareDB.DeleteOp | ShareDB.EditOp,
     options: ShareDB.BackendSubmitOptions | null,
-    originalCallback: (error: ShareDB.Rejection | null | undefined, ops: any[], request: SubmitRequest) => void
+    originalCallback: (
+      error: ShareDB.Rejection | null | undefined,
+      ops: any[] | undefined,
+      request: SubmitRequest
+    ) => void
   ): void {
     var backend = this;
     var request = new SubmitRequest(this, agent, index, id, op, options);
 
     var callback = function(error?: ShareDB.Rejection | null, ops?: CommittedOp[]) {
       backend.emit('submitRequestEnd', error, request);
-      originalCallback(error, ops!, request);
+      originalCallback(error, ops, request);
     };
 
     var err = ot.checkOp(op);
@@ -1039,7 +1043,7 @@ class Backend {
           agent,
           request.snapshotProjection,
           request.collection,
-          snapshots,
+          snapshots!,
           backend.SNAPSHOT_TYPES.current,
           function(err) {
             callback(err, snapshots, extra);
@@ -1434,7 +1438,7 @@ namespace Backend {
       query: any;
       options?: {[key: string]: any};
       db: DB | ExtraDB | null;
-      snapshotProjection: ShareDB.ReadonlyProjection | null;
+      snapshotProjection: ShareDB.ReadonlyProjection | null | undefined;
     }
 
     export interface ReadSnapshotsContext extends BaseContext {
